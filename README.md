@@ -14,7 +14,7 @@ A Django dental clinic management backend with a REST API for patients and docto
 
 ## Tech stack
 
-Python, Django 4.2, Django REST Framework, PostgreSQL (psycopg), Celery, Redis, Stripe, Gunicorn, WhiteNoise
+Python, Django 4.2, Django REST Framework, MySQL, Celery, Redis, Stripe, Gunicorn, WhiteNoise
 
 ## Running locally
 
