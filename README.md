@@ -182,8 +182,8 @@ Most legacy resource CRUD endpoints are now read-only until role-aware write ser
 
 For a synthetic demonstration only:
 
-1. After you have approved and pushed the changes, open Render and create a Blueprint from the repository. The render.yaml requests a free web service and development PostgreSQL database.
-2. Set SECRET_KEY (the Blueprint generates this), and allow Render to set DATABASE_URL and its external hostname. Set explicit CSRF_TRUSTED_ORIGINS and ALLOWED_HOSTS if adding a custom domain.
+1. Open Render and create a Blueprint from the repository. The render.yaml requests a free web service. Create a PostgreSQL database separately if your workspace does not have one already.
+2. Set SECRET_KEY (the Blueprint generates this). In the web service's Environment settings, add DATABASE_URL using the internal connection URL of the existing Render PostgreSQL database. Set explicit CSRF_TRUSTED_ORIGINS and ALLOWED_HOSTS if adding a custom domain.
 3. Set optional provider credentials for your test integrations. Leave ENABLE_PRIVATE_UPLOADS=False on an ephemeral filesystem.
 4. Render installs requirements and collects static assets using build.sh. Its startup command applies migrations and starts Gunicorn on the platform-supplied port.
 5. Check /health/ after deployment. HTTP 200 with {"status":"ok"} confirms the database is reachable. A 503 indicates database connectivity is unavailable.
@@ -263,7 +263,7 @@ The frontend is on port 5173. The Vite development server and Docker frontend sh
 
 ### Deployment to Vercel and Render
 
-1. Create a Render Blueprint from this repository. It creates the Django web service and a PostgreSQL demo database. The runtime is pinned by `.python-version`; the build and start commands are in `render.yaml`. Confirm the service's `/health/` returns HTTP 200.
+1. Create a Render Blueprint from this repository. It creates or associates the Django web service. Use your existing Render PostgreSQL database or create one separately if needed. Copy its internal database URL into the web service's `DATABASE_URL` environment variable. The runtime is pinned by `.python-version`; the build and start commands are in `render.yaml`. Confirm the service's `/health/` returns HTTP 200.
 2. In Render, configure `RESEND_API_KEY` and `DEFAULT_FROM_EMAIL` using a verified sending domain. The Blueprint uses the Resend HTTPS backend because free Render services block SMTP. Optional AI and Stripe keys remain private in Render only.
 3. In Vercel, import the repository, choose root directory `frontend`, framework Vite and Node.js 24.x. Set the environment variable `RENDER_BACKEND_URL` to your exact Render HTTPS service origin, for example `https://your-service.onrender.com`. The build-time configuration in `frontend/vercel.mjs` validates the origin, proxies Django paths and handles React Router deep links. Leave `VITE_API_BASE` unset. The configuration deploys static files only.
 4. After Vercel assigns your frontend domain, set `FRONTEND_PUBLIC_URL` in Render to the exact Vercel HTTPS origin. Django adds this origin to trusted CSRF origins and allowed hosts. Redeploy Render. If a custom frontend domain is configured later, update this setting. Configure `CORS_ALLOWED_ORIGINS` only for additional separately authorized API clients.
@@ -284,7 +284,7 @@ The frontend is on port 5173. The Vite development server and Docker frontend sh
 
 6. Configure Stripe test-mode webhook at `https://your-service.onrender.com/stripe/webhook/` with the signing secret. Test OTP delivery to a synthetic or authorized account, patient booking, doctor consultation, administrator authentication, API routing, and payment verification in the deployed environment. Real medical records require durable private storage and the production controls described above.
 
-The free Blueprint is for demonstration. The hosted database is new and the local database is never copied automatically. The current repository's older history contains an environment file; rotate all credentials previously committed before configuring production. The deployment files themselves contain no live keys.
+The free Blueprint is for demonstration. Existing hosted data is retained when the same database connection is used, and the local database is never copied automatically. The current repository's older history contains an environment file; rotate all credentials previously committed before configuring production. The deployment files themselves contain no live keys.
 
 ### Migration audit and architecture
 
