@@ -1,0 +1,93 @@
+name: React frontend verification
+on:
+  push:
+  pull_request:
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run test
+      - run: npm run build
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: dental
+          POSTGRES_USER: dental
+          POSTGRES_PASSWORD: synthetic-ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dental -d dental"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DEBUG: "True"
+      SECRET_KEY: synthetic-ci-only-secret-for-browser-testing
+      DATABASE_URL: postgresql://dental:synthetic-ci-password@localhost:5432/dental
+      DATABASE_SSL_REQUIRE: "False"
+      EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
+      ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      CSRF_TRUSTED_ORIGINS: http://127.0.0.1:5173
+      ENABLE_PRIVATE_UPLOADS: "True"
+      DEMO_PASSWORD: synthetic-patient-password-ci-2026
+      DJANGO_SUPERUSER_USERNAME: react-demo-admin
+      DJANGO_SUPERUSER_EMAIL: admin@synthetic.example.test
+      DJANGO_SUPERUSER_PASSWORD: synthetic-admin-password-ci-2026
+      VITE_DJANGO_URL: http://127.0.0.1:8000
+      BROWSER_TEST_URL: http://127.0.0.1:5173
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.14"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -r requirements.txt
+      - run: npm --prefix frontend ci
+      - run: npx --prefix frontend playwright install --with-deps chromium
+      - run: python manage.py migrate --noinput
+      - run: python manage.py seed_demo
+      - run: python manage.py createsuperuser --noinput
+      - name: Browser integration tests
+        run: |
+          python manage.py runserver 127.0.0.1:8000 --noreload > django-ci.log 2>&1 &
+          backend_pid=$!
+          npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort > vite-ci.log 2>&1 &
+          frontend_pid=$!
+          trap 'kill "$backend_pid" "$frontend_pid" || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8000/health/ && curl --fail --silent http://127.0.0.1:5173/ > /dev/null; then
+              npm --prefix frontend run test:e2e
+              exit $?
+            fi
+            sleep 1
+          done
+          cat django-ci.log vite-ci.log
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-verification
+          path: |
+            frontend/test-results/
+            docs/screenshots/
+            django-ci.log
+            vite-ci.log

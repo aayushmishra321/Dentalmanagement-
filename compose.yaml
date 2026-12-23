@@ -1,0 +1,91 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: dental
+      POSTGRES_USER: dental
+      POSTGRES_PASSWORD: localdev
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dental-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dental -d dental"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7
+    profiles: ["background"]
+    ports:
+      - "127.0.0.1:6379:6379"
+  qdrant:
+    image: qdrant/qdrant:v1.15.5
+    profiles: ["ai"]
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - dental-vectors:/qdrant/storage
+  web:
+    build: .
+    profiles: ["app"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://dental:localdev@db:5432/dental
+      DATABASE_SSL_REQUIRE: "False"
+      MEDIA_ROOT: /app/media
+      QDRANT_URL: http://qdrant:6333
+      DEBUG: "True"
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - dental-media:/app/media
+    command: sh -c "python manage.py migrate --noinput && python manage.py collectstatic --noinput && gunicorn dentalmanagement.wsgi:application --bind 0.0.0.0:8000 --workers 2"
+  frontend:
+    build: ./frontend
+    profiles: ["app"]
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      - web
+  worker:
+    build: .
+    profiles: ["background"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://dental:localdev@db:5432/dental
+      DATABASE_SSL_REQUIRE: "False"
+      REDIS_URL: redis://redis:6379/0
+      QDRANT_URL: http://qdrant:6333
+      MEDIA_ROOT: /app/media
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - dental-media:/app/media
+    command: celery -A dentalmanagement worker --loglevel=WARNING --concurrency=2
+  beat:
+    build: .
+    profiles: ["background"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://dental:localdev@db:5432/dental
+      DATABASE_SSL_REQUIRE: "False"
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: celery -A dentalmanagement beat --loglevel=WARNING
+volumes:
+  dental-postgres:
+  dental-media:
+  dental-vectors:

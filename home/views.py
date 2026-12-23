@@ -7,13 +7,20 @@ from home.models import DoctorDetail
 from home.models import bookappointment
 from home.models import appointmenthistory
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from home.permissions import doctor_has_patient, is_admin
+from django.views.decorators.http import require_POST
 from datetime import datetime
 from django.core.paginator import Paginator
 from django.conf import settings
 from django.core.mail import send_mail
 from django.db import models
 from django.contrib.auth.hashers import make_password, check_password
-import random
+import secrets
+from django.utils import timezone
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from home.rate_limits import permit
 import logging
 import os
 import json
@@ -63,7 +70,7 @@ def contactus(request):
             user_contact.save()
             messages.success(request, "Message sent successfully")
         except Exception as e:
-            messages.error(request, f"Failed to send message: {str(e)}")
+            messages.error(request, "Unable to complete the request. Please try again.")
         
         return redirect("contact")
 
@@ -82,6 +89,46 @@ def about(request):
 
 
 # ------------------------------------doctor page----------------------------------------
+from home.authentication import password_signature
+from django.utils.crypto import constant_time_compare
+from django.contrib.auth.hashers import identify_hasher
+
+
+def establish_session(request, role, email):
+    request.session.flush()
+    prefix = "user" if role == "patient" else "doctor"
+    request.session[f"{prefix}_logged_in"] = True
+    request.session[f"{prefix}_email"] = email
+    profile = (UserDetail if role == "patient" else DoctorDetail).objects.get(pk=email)
+    request.session["clinic_password_signature"] = password_signature(profile)
+    return redirect("userhp" if role == "patient" else "doctors", email)
+
+
+def clinic_login(request, role, email, password):
+    key = "login:" + __import__("hashlib").sha256((role + email).encode()).hexdigest()
+    page = "login" if role == "patient" else "fordoctor"
+    if not permit(key, 10, 3600):
+        messages.error(request, "Too many attempts. Try again later.")
+        return redirect(page)
+    profile = (UserDetail if role == "patient" else DoctorDetail).objects.filter(pk=email).first()
+    if not profile or not check_password(password, profile.password):
+        messages.error(request, "Invalid credentials")
+        return redirect(page)
+    identity = {"user" if role == "patient" else "doctor": profile}
+    if is_2fa_enabled(**identity):
+        try:
+            create_2fa_otp(**identity)
+        except Exception:
+            messages.error(request, "Unable to deliver verification code")
+            return redirect(page)
+        request.session.flush()
+        request.session["2fa_email"] = email
+        request.session["2fa_user_type"] = role
+        request.session["2fa_password"] = password_signature(profile)
+        return redirect("verify_2fa_view")
+    return establish_session(request, role, email)
+
+
 def fordoctor(request):
     # Check if user is already logged in
     if request.session.get('user_logged_in') and request.session.get('user_email'):
@@ -109,7 +156,7 @@ def fordoctor(request):
                 user_contact.save()
                 messages.success(request, "Message sent successfully")
             except Exception as e:
-                messages.error(request, f"Failed to send message: {str(e)}")
+                messages.error(request, "Unable to complete the request. Please try again.")
             
             return redirect("fordoctor")
         elif request.POST.get("form_type") == "loginOne":
@@ -119,45 +166,7 @@ def fordoctor(request):
                 messages.warning(request, "Fill all details!")
                 return redirect('fordoctor')
                 
-            try:
-                if DoctorDetail.objects.filter(email=demail).exists():
-                    doctor = DoctorDetail.objects.get(email=demail)
-                    
-                    # Check if password is hashed (starts with pbkdf2_sha256$)
-                    if doctor.password.startswith('pbkdf2_sha256$'):
-                        # Use hashed password check
-                        if check_password(dpassword, doctor.password):
-                            # Set session variables for doctor login
-                            request.session['doctor_logged_in'] = True
-                            request.session['doctor_email'] = demail
-                            
-                            messages.success(request, "Login successful")
-                            return redirect("doctors", demail)
-                        else:
-                            messages.warning(request, "Password is incorrect!")
-                            return redirect("fordoctor")
-                    else:
-                        # Legacy plain text password - check and upgrade
-                        if doctor.password == dpassword:
-                            # Upgrade to hashed password
-                            doctor.password = make_password(dpassword)
-                            doctor.save()
-                            
-                            # Set session variables for doctor login
-                            request.session['doctor_logged_in'] = True
-                            request.session['doctor_email'] = demail
-                            
-                            messages.success(request, "Login successful")
-                            return redirect("doctors", demail)
-                        else:
-                            messages.warning(request, "Password is incorrect!")
-                            return redirect("fordoctor")
-                else:
-                    messages.warning(request, "Email does not exist!")
-                    return redirect("fordoctor")
-            except Exception as e:
-                messages.error(request, f"Login failed: {str(e)}")
-                return redirect("fordoctor")
+            return clinic_login(request, "doctor", demail, dpassword)
 
     return render(request, "doctorpage.html", {
         'check': request.session.get('user_logged_in', False)
@@ -179,46 +188,7 @@ def login(request):
             messages.warning(request, "Fill all details!")
             return redirect('login')
             
-        try:
-            if UserDetail.objects.filter(email=email).exists():
-                user = UserDetail.objects.get(email=email)
-                
-                # Check if password is hashed (starts with pbkdf2_sha256$)
-                if user.password.startswith('pbkdf2_sha256$'):
-                    # Use hashed password check
-                    if check_password(password, user.password):
-                        # Set session variables instead of global variables
-                        request.session['user_logged_in'] = True
-                        request.session['user_email'] = email
-                        
-                        messages.success(request, "Login successful")
-                        return redirect("userhp", email)
-                    else:
-                        messages.warning(request, "Password incorrect!")
-                        return redirect("login")
-                else:
-                    # Legacy plain text password - check and upgrade
-                    if user.password == password:
-                        # Upgrade to hashed password
-                        user.password = make_password(password)
-                        user.save()
-                        
-                        # Set session variables instead of global variables
-                        request.session['user_logged_in'] = True
-                        request.session['user_email'] = email
-                        
-                        messages.success(request, "Login successful")
-                        return redirect("userhp", email)
-                    else:
-                        messages.warning(request, "Password incorrect!")
-                        return redirect("login")
-            else:
-                messages.warning(request, "Email does not exist!")
-                return redirect("login")
-                
-        except Exception as e:
-            messages.error(request, f"Login failed: {str(e)}")
-            return redirect("login")
+        return clinic_login(request, "patient", email, password)
 
     return render(request, "login.html")
 
@@ -247,6 +217,11 @@ def register(request):
             return redirect('register')
         
         if password == cpassword:
+            try:
+                validate_password(password)
+            except ValidationError as error:
+                messages.error(request, " ".join(error.messages))
+                return redirect("register")
             if UserDetail.objects.filter(email=email).exists():
                 messages.warning(request, "Email already exists!")
                 return redirect("register")
@@ -269,27 +244,17 @@ def register(request):
                     user_detail.save()
                     
                     # Set session variables instead of global variables
+                    request.session.flush()
                     request.session['user_logged_in'] = True
                     request.session['user_email'] = email
+                    request.session['clinic_password_signature'] = password_signature(user_detail)
                     
-                    # Send welcome email
-                    try:
-                        send_mail(
-                            "Welcome to DENTIST World",
-                            f"Hi {name}, thank you for registering in DENTIST. We hope we can give you a beautiful smile. Thank you",
-                            "dentalmanagement00@gmail.com",
-                            [email],
-                            fail_silently=True,  # Don't fail if email doesn't send
-                        )
-                    except Exception as e:
-                        # Log email error but don't fail registration
-                        print(f"Email sending failed: {e}")
-                    
+                    notify("Welcome to Dental Management", "Thank you for registering.", email)
                     messages.success(request, "Registered successfully")
                     return redirect("userhp", email)
                     
                 except Exception as e:
-                    messages.error(request, f"Registration failed: {str(e)}")
+                    messages.error(request, "Unable to complete the request. Please try again.")
                     return redirect("register")
         else:
             messages.warning(request, "Passwords do not match")
@@ -302,77 +267,58 @@ def register(request):
     
 # -------------------------------------------changepassword----------------------------------------------
 def otp(request):
-    # Check if user is already logged in via session
-    if request.session.get('user_logged_in') and request.session.get('user_email'):
-        return redirect('userhp', request.session.get('user_email'))
-    
-    if request.method == 'POST':
-       
+    if request.method == "POST":
         if request.POST.get("form_type") == "useremail":
-            uemail=request.POST.get('emailid')
-            if UserDetail.objects.filter(email=uemail).exists():
-                udetail=UserDetail.objects.get(email=uemail)
-                name=udetail.name
-                otp=random.randint(10000,99999)
-                
-                # Store OTP and email in session
-                request.session['reset_otp'] = str(otp)
-                request.session['reset_email'] = uemail
-                
+            email = request.POST.get("emailid", "")
+            key = "reset:" + __import__("hashlib").sha256(email.encode()).hexdigest()
+            if not permit(key, 1, 60):
+                messages.warning(request, "Please wait before requesting another code.")
+                return redirect("otp")
+            for field in ("reset_otp", "reset_email", "reset_expiry", "reset_attempts"):
+                request.session.pop(field, None)
+            user = UserDetail.objects.filter(email=email).first()
+            if user:
+                code = str(secrets.randbelow(900000) + 100000)
                 try:
-                    send_mail(
-                        "Change Password",
-                        f"Hi {name}, your otp(one time password) is {otp} for change password. Thank you",
-                        "dentalmanagement00@gmail.com",
-                        [uemail],
-                        fail_silently=True,
-                    )
-                    messages.warning(request,"OTP sent to your email id successfully")
-                except Exception as e:
-                    print(f"Email sending failed: {e}")
-                    messages.warning(request,f"OTP generated: {otp} (Email service unavailable)")
-            else:
-                messages.warning(request,"Email does not exist!")
-                return redirect("otp")
-        elif request.POST.get("form_type") == "changepassword":
-            eotp=request.POST.get('enterotp')
-            password = request.POST.get('newpassword')
-            cpassword =request.POST.get('cnewpassword')
-            if eotp == "" or password == "" or cpassword == "":
-                    messages.warning(request,"Fill all details !")
-                    return redirect('otp')
-            
-            # Get OTP and email from session
-            stored_otp = request.session.get('reset_otp', '')
-            stored_email = request.session.get('reset_email', '')
-            
-            if eotp == stored_otp:
-                if password==cpassword:
-                    udetail=UserDetail.objects.get(email=stored_email)
-                    udetail.password=make_password(password)  # Hash the password
-                    udetail.save()
-                    
-                    # Clear session data
-                    request.session.pop('reset_otp', None)
-                    request.session.pop('reset_email', None)
-                    
-                    messages.success(request,"Password changed successfully")
-                    return redirect("login")
-                else:
-                    messages.warning(request,"Password not match")
+                    delivered = send_mail("Password reset", f"Your reset code is {code}. It expires in five minutes.",
+                                          settings.DEFAULT_FROM_EMAIL, [email], fail_silently=False)
+                    if delivered != 1:
+                        raise RuntimeError("Email was not delivered")
+                except Exception:
+                    messages.error(request, "Email delivery failed. Please try again later.")
                     return redirect("otp")
-            else:
-                messages.warning(request,"Enter correct OTP")
+                request.session["reset_otp"] = make_password(code)
+                request.session["reset_email"] = email
+                request.session["reset_expiry"] = timezone.now().timestamp() + 300
+                request.session["reset_attempts"] = 0
+            messages.info(request, "If the account exists, a reset code has been sent.")
+        elif request.POST.get("form_type") == "changepassword":
+            code = request.POST.get("enterotp", "")
+            password = request.POST.get("newpassword", "")
+            attempts = request.session.get("reset_attempts", 0) + 1
+            request.session["reset_attempts"] = attempts
+            if (attempts > 3 or request.session.get("reset_expiry", 0) < timezone.now().timestamp()
+                    or not check_password(code, request.session.get("reset_otp", ""))):
+                messages.error(request, "Invalid or expired code.")
                 return redirect("otp")
-
-
-    
-    return render(request,"otp.html")
-
+            try:
+                validate_password(password)
+                if password != request.POST.get("cnewpassword"):
+                    raise ValidationError("Passwords do not match")
+            except ValidationError as error:
+                messages.error(request, " ".join(error.messages))
+                return redirect("otp")
+            UserDetail.objects.filter(email=request.session["reset_email"]).update(password=make_password(password))
+            request.session.flush()
+            messages.success(request, "Password changed successfully")
+            return redirect("login")
+    return render(request, "otp.html")
 
 
 #-------------------------------------------userhp-------------------------------------------
 def userhomepage(request,uemailid):
+    if request.session.get("user_email") != uemailid:
+        raise PermissionDenied
     # Check if user is logged in via session
     if not request.session.get('user_logged_in'):
         return redirect('home')
@@ -383,6 +329,8 @@ def userhomepage(request,uemailid):
 
 # ----------------------------------------appointment page------------------------------------
 def appointment(request,uemailid):
+    if request.session.get("user_email") != uemailid:
+        raise PermissionDenied
     # Check if user is logged in via session
     if not request.session.get('user_logged_in'):
         return redirect('home')
@@ -428,71 +376,40 @@ def appointment(request,uemailid):
     return render(request,"appointmentpage.html",doctorinfo)
 
 # ---------------------------------------book appointment----------------------------------------------
-def bookuserappointment(request,demailid):
-    # Check if user is logged in via session
-    if not request.session.get('user_logged_in'):
-        return redirect('home')
-    
-    if request.method == 'POST':
-        
-        
-        doctordetail=DoctorDetail.objects.get(email=demailid)
-        userdetail=UserDetail.objects.get(email=request.session.get('user_email'))
-        
-        user_name=userdetail.name
-        user_email=userdetail.email
-        doctorname=doctordetail.name
-        doctoremail=doctordetail.email
-        clinicname=doctordetail.clinicname
-        city=doctordetail.city
-        consultationfee=doctordetail.consultationfee
-        apdate = request.POST.get('ad')
-        aptime = request.POST.get('select_time')
-        payment = request.POST.get('select_payment')
-        
-        # Get today's date in YYYY-MM-DD format for comparison
-        today = datetime.today().strftime('%Y-%m-%d')
-        
-        
-        if apdate!=None and aptime!=None and payment!=None:
-            # Allow booking for today and future dates
-            if apdate >= today:
-                if bookappointment.objects.filter(doctoremail=demailid,appdate=apdate,apptime=aptime).exists():
-                    messages.warning(request,"Please change date or time. Doctor is not available")
-                    return redirect('bookappointment',demailid)
-                
-                if bookappointment.objects.filter(appdate=apdate,useremail=user_email).exists():
-                    messages.warning(request,"Please change date. You already booked an appointment on selected date.")
-                    return redirect('bookappointment',demailid)
-                 
-                user_appoint = bookappointment(username=user_name, useremail=user_email, doctorname=doctorname, doctoremail=doctoremail,clinicname=clinicname,city=city, appdate=apdate, apptime=aptime, consultationfee=consultationfee, payment=payment)
-                user_appoint.save()
-                try:
-                    send_mail(
-                        "Appointment Confirmation",
-                        f"Hi {user_name}, Your appointment is confrimed with Dentist {doctorname} on {apdate} at {aptime}. Address of dentist is {clinicname}, {city} and dentist consultation fee is {consultationfee}. Be on time please. Thank you",
-                        "dentalmanagement00@gmail.com",
-                        [user_email],
-                        fail_silently=True,
-                    )
-                except Exception as e:
-                    print(f"Email sending failed: {e}")
-                messages.success(request,"Appointment booked successfully")
-                
-                return redirect('appointment',user_email)
-            else:
-                messages.warning(request,"Cannot book appointments for past dates!")
-                
-                return redirect('bookappointment',demailid)
-        else:
-            messages.warning(request,"Please select all the fields!")
-            
-            return redirect('bookappointment',demailid)
-    return render(request,"bookappointment.html",{'demail':demailid})
+from home import appointments as appointment_service
+from home.models import DoctorDetail
+from home.email_service import notify
+
+
+def bookuserappointment(request, demailid):
+    return book_visit(request, demailid, emergency=False)
+
+
+def book_visit(request, doctor_email, emergency):
+    if not request.session.get("user_logged_in"):
+        return redirect("login")
+    doctor = get_object_or_404(DoctorDetail, pk=doctor_email)
+    email = request.session["user_email"]
+    name = "bookemergencyappointment" if emergency else "bookappointment"
+    if request.method == "POST":
+        try:
+            booking = appointment_service.book(
+                email, doctor.email, timezone.localdate().isoformat() if emergency else request.POST.get("ad"),
+                request.POST.get("select_time"), request.POST.get("select_payment"), emergency=emergency,
+            )
+        except appointment_service.AppointmentError as error:
+            messages.error(request, str(error))
+            return redirect(name, doctor_email)
+        notify("Appointment confirmed", f"Your appointment is scheduled for {booking.appdate} at {booking.apptime}.", email)
+        messages.success(request, "Appointment booked successfully")
+        return redirect("applist", email)
+    return render(request, name + ".html", {"demail": doctor_email, "date": timezone.localdate()})
 
 
 # ----------------------------------emergency appointment page----------------------------------------------
 def emergencyappointment(request,uemailid):
+    if request.session.get("user_email") != uemailid:
+        raise PermissionDenied
     # Check if user is logged in via session
     if not request.session.get('user_logged_in'):
         return redirect('home')
@@ -537,85 +454,14 @@ def emergencyappointment(request,uemailid):
     return render(request,"emergencyappointmentpage.html",doctorinfo)
 
 # -------------------------------------book emergency appointment--------------------------------------------------
-def bookemergencyappointment(request,demailid):
-    # Check if user is logged in via session
-    if not request.session.get('user_logged_in'):
-        return redirect('home')
-    
-    date=str(datetime.today())
-    todaysdate=date[0:10]
-        
-    if request.method == 'POST':
-        
-        
-        doctordetail=DoctorDetail.objects.get(email=demailid)
-        userdetail=UserDetail.objects.get(email=request.session.get('user_email'))
-        
-        user_name=userdetail.name
-        user_email=userdetail.email
-        doctorname=doctordetail.name
-        doctoremail=doctordetail.email
-        clinicname=doctordetail.clinicname
-        city=doctordetail.city
-        consultationfee=doctordetail.consultationfee
-        consultfee=consultationfee+" + 150"
-        aptime = request.POST.get('select_time')
-        payment = request.POST.get('select_payment')
-        
-        
-        
-        if aptime!=None and payment!=None:
-            if bookappointment.objects.filter(doctoremail=demailid,appdate=todaysdate,apptime=aptime).exists():
-                appdetail=bookappointment.objects.get(doctoremail=demailid,appdate=todaysdate,apptime=aptime)
-                cuser_name=appdetail.username
-                cuser_email=appdetail.useremail
-                consultationfee=appdetail.consultationfee
-                t=aptime[0:2]+":30 "+aptime[6:8]
-                upayment=appdetail.payment
-                user_appoint = bookappointment(username=cuser_name, useremail=cuser_email, doctorname=doctorname, doctoremail=doctoremail,clinicname=clinicname,city=city, appdate=todaysdate, apptime=t, consultationfee=consultationfee, payment=upayment)
-                user_appoint.save()   
-                appdetail.delete()
-                try:
-                    send_mail(
-                        "Appointment Confirmation",
-                        f"Hi {cuser_name}, Your appointment time with Dentist {doctorname} on {todaysdate} at {aptime} is changed due to emergency!.The new appointment time is {t}. Address of dentist is {clinicname}, {city} and dentist consultation fee is {consultationfee}. Be on time please. Sorry for the inconvenience. Thank you",
-                        "dentalmanagement00@gmail.com",
-                        [cuser_email],
-                        fail_silently=True,
-                    )
-                except Exception as e:
-                    print(f"Email sending failed: {e}")
-                
-            if bookappointment.objects.filter(appdate=todaysdate,useremail=user_email).exists():
-                messages.warning(request,"You cannot take an appointment. You already booked an appointment on selected date.")
-                return redirect('bookemergencyappointment',demailid)
-                
-            user_appoint = bookappointment(username=user_name, useremail=user_email, doctorname=doctorname, doctoremail=doctoremail,clinicname=clinicname,city=city, appdate=todaysdate, apptime=aptime, consultationfee=consultfee, payment=payment)
-            user_appoint.save()
-            try:
-                send_mail(
-                    "Appointment Confirmation",
-                    f"Hi {user_name}, Your appointment is confrimed with Dentist {doctorname} on {todaysdate} at {aptime}. Address of dentist is {clinicname}, {city} and dentist consultation fee is {consultfee}. Be on time please. Thank you.",
-                    "dentalmanagement00@gmail.com",
-                    [user_email],
-                    fail_silently=True,
-                )
-            except Exception as e:
-                print(f"Email sending failed: {e}")
-            messages.success(request,"Appointment booked successfully")
-            
-            return redirect('userhp',user_email)
-            
-        else:
-            messages.success(request,"Select all the fields!")
-            
-            return redirect('bookemergencyappointment',demailid)
-    return render(request,"bookemergencyappointment.html",{'demail':demailid,'date':todaysdate})
-
+def bookemergencyappointment(request, demailid):
+    return book_visit(request, demailid, emergency=True)
 
 
 # -----------------------------------user current appointment list----------------------------------------------
 def appointmentlist(request, uemailid):
+    if request.session.get("user_email") != uemailid:
+        raise PermissionDenied
     # Check if user is logged in via session
     if not request.session.get('user_logged_in'):
         return redirect('home')
@@ -647,19 +493,13 @@ def appointmentlist(request, uemailid):
         appdetail = bookappointment.objects.get(useremail=uemailid, appdate=date, apptime=time, doctorname=doctorname)
         user_name = appdetail.username
         
-        # Delete the appointment and send cancellation email
-        appdetail.delete()
         try:
-            send_mail(
-                "Appointment Cancelled",
-                f"Hi {user_name}, Your appointment is cancelled with Dentist {doctorname} on {date} at {time} successfully. Thank you.",
-                "dentalmanagement00@gmail.com",
-                [uemailid],
-                fail_silently=True,
-            )
-        except Exception as e:
-            print(f"Email sending failed: {e}")
-        
+            appointment_service.cancel(uemailid, appdetail.pk)
+        except appointment_service.AppointmentError as error:
+            messages.error(request, str(error))
+            return redirect("applist", uemailid)
+        notify("Appointment cancelled", f"Your appointment on {date} at {time} has been cancelled.", uemailid)
+
         # Notify the user and redirect to the updated appointment list
         messages.success(request, "Appointment cancelled successfully!")
         return redirect('applist', uemailid)
@@ -671,6 +511,8 @@ def appointmentlist(request, uemailid):
 
 # -----------------------------------------doctor schedule page----------------------------------------------------
 def doctorschedule(request,demail):
+    if request.session.get("doctor_email") != demail:
+        raise PermissionDenied
     # Check if doctor is logged in via session
     if not request.session.get('doctor_logged_in'):
         return redirect('home')
@@ -695,19 +537,25 @@ def doctorschedule(request,demail):
             useremail = request.POST.get('useremail')
             doctorname = request.POST.get('doctorname')
             
-            appdetail= bookappointment.objects.get(useremail=useremail,appdate=date,apptime=time,doctorname=doctorname)
+            appdetail= bookappointment.objects.get(useremail=useremail,appdate=date,apptime=time,doctoremail=demail)
             user_name=appdetail.username
-            appdetail.delete()
+            if Payment.objects.filter(appointment=appdetail, payment_status__in=["pending", "completed"]).exists():
+                messages.error(request, "Contact the clinic to cancel this paid or pending appointment.")
+                return redirect("doctors", demail)
+            from django.db import transaction
+            with transaction.atomic():
+                appdetail.delete()
+                appointment_service.notify_open_slot(demail, date, time)
             try:
                 send_mail(
                     "Appointment Cancelled",
                     f"Hi {user_name}, Your appointment is cancelled with Dentist {doctorname} on {date} at {time} successfully.This appointment is canclled by dentist because you not come for appointment. Thank you.",
-                    "dentalmanagement00@gmail.com",
+                    settings.DEFAULT_FROM_EMAIL,
                     [useremail],
                     fail_silently=True,
                 )
             except Exception as e:
-                print(f"Email sending failed: {e}")
+                logger.warning("Email delivery failed")
             messages.success(request,"Appointment cancelled successfully!")
             return redirect('doctors',demail)
         
@@ -723,6 +571,8 @@ def doctorschedule(request,demail):
 
 # ---------------------------------------------------prescription---------------------------------------------------------
 def prescription(request,uemail):
+    if not doctor_has_patient(request.session.get("doctor_email"), uemail):
+        raise PermissionDenied
     # Check if doctor is logged in via session
     if not request.session.get('doctor_logged_in'):
         return redirect('home')
@@ -762,7 +612,7 @@ def prescription(request,uemail):
 
         user_appoint = appointmenthistory(username=user_name, useremail=user_email, doctorname=doctorname, doctoremail=docemail,appdate=date, apptime=time, consultationfee=consultationfee, payment=payment,prescription=prescription)
         user_appoint.save()
-        appdetail= bookappointment.objects.get(useremail=user_email,appdate=date,doctorname=doctorname)
+        appdetail= bookappointment.objects.get(useremail=user_email,appdate=date,doctoremail=doctor_email)
         appdetail.delete()
         messages.success(request,"Appointment completed! ")
         
@@ -779,6 +629,8 @@ def userlogout(request):
 
 # -------------------------------------------user history---------------------------------------------------
 def history(request, uemailid):
+    if request.session.get("user_email") != uemailid:
+        raise PermissionDenied
     # Check if user is logged in via session
     if not request.session.get('user_logged_in'):
         return redirect('home')
@@ -796,6 +648,8 @@ def history(request, uemailid):
 
 # -------------------------------------------user detail---------------------------------------------------
 def userdetail(request, uemailid):
+    if request.session.get("user_email") != uemailid:
+        raise PermissionDenied
     # Check if user is logged in via session
     if not request.session.get('user_logged_in'):
         return redirect('home')
@@ -853,7 +707,7 @@ def rate_doctor(request, doctor_email):
             rating_value = request.POST.get('rating')
             review_text = request.POST.get('review', '')
             
-            if not rating_value:
+            if rating_value not in {'1', '2', '3', '4', '5'}:
                 messages.warning(request, "Please select a rating")
                 return redirect('rate_doctor', doctor_email)
             
@@ -864,7 +718,9 @@ def rate_doctor(request, doctor_email):
                 defaults={
                     'rating': int(rating_value),
                     'review': review_text,
-                    'is_verified': has_appointment
+                    'is_verified': has_appointment,
+                    'publication_requested': request.POST.get('publish') == 'yes',
+                    'public_approved': False
                 }
             )
             
@@ -898,7 +754,7 @@ def rate_doctor(request, doctor_email):
         messages.error(request, "Doctor not found")
         return redirect('appointment', user_email)
     except Exception as e:
-        messages.error(request, f"Error: {str(e)}")
+        messages.error(request, "Unable to complete the request. Please try again.")
         return redirect('appointment', user_email)
 
 
@@ -911,7 +767,7 @@ def doctor_profile(request, doctor_email):
         # Get all verified ratings
         ratings = DoctorRating.objects.filter(
             doctor=doctor,
-            is_verified=True
+            is_verified=True, publication_requested=True, public_approved=True
         ).order_by('-created_at')
         
         # Calculate statistics
@@ -955,110 +811,51 @@ def doctor_profile(request, doctor_email):
 
 
 # -------------------------------------------Payment Processing-------------------------------------------
+from home.payments import start_payment, consultation_amount, checkout_enabled, apply_checkout_event, apply_refund, PaymentError
+from django.views.decorators.csrf import csrf_exempt
+from django.shortcuts import get_object_or_404
+from django.urls import reverse
+
+
 def process_payment(request, appointment_id):
-    """Process payment for an appointment with Stripe integration"""
-    if not request.session.get('user_logged_in'):
-        return redirect('login')
-    
-    user_email = request.session.get('user_email')
-    
+    if not request.session.get("user_logged_in"):
+        return redirect("login")
+    email = request.session["user_email"]
+    appointment = get_object_or_404(bookappointment, id=appointment_id, useremail=email)
+    if request.method == "POST":
+        try:
+            payment, checkout_url = start_payment(request, appointment_id, request.POST.get("payment_method"))
+            return redirect(checkout_url or reverse("payment_success", args=[payment.pk]))
+        except (PaymentError, stripe.StripeError):
+            messages.error(request, "Unable to start payment. Please try again or contact the clinic.")
+            return redirect("process_payment", appointment_id)
     try:
-        appointment = bookappointment.objects.get(id=appointment_id, useremail=user_email)
-        doctor = DoctorDetail.objects.get(email=appointment.doctoremail)
-        user = UserDetail.objects.get(email=user_email)
-        
-        # Calculate amount in paise (Stripe requires smallest currency unit)
-        amount_str = appointment.consultationfee.replace('₹', '').replace('+', '').strip()
-        amount = float(amount_str)
-        amount_paise = int(amount * 100)  # Convert to paise for Stripe
-        
-        if request.method == 'POST':
-            payment_method = request.POST.get('payment_method')
-            
-            if not payment_method:
-                messages.warning(request, "Please select a payment method")
-                return redirect('process_payment', appointment_id)
-            
-            # Handle Stripe payment for card/online methods
-            if payment_method in ['card', 'online'] and STRIPE_AVAILABLE:
-                try:
-                    # Create Stripe Payment Intent
-                    intent = stripe.PaymentIntent.create(
-                        amount=amount_paise,
-                        currency=settings.STRIPE_CURRENCY,
-                        description=f"Consultation with Dr. {doctor.name}",
-                        metadata={
-                            'appointment_id': appointment_id,
-                            'patient_email': user_email,
-                            'doctor_email': doctor.email,
-                        }
-                    )
-                    
-                    # Create payment record with Stripe details
-                    payment = Payment.objects.create(
-                        appointment=appointment,
-                        patient=user,
-                        doctor=doctor,
-                        amount=amount,
-                        payment_method=payment_method,
-                        payment_status='completed',
-                        stripe_payment_intent_id=intent.id,
-                        transaction_id=intent.id
-                    )
-                    
-                    logger.info(f"Stripe payment created: {intent.id} for appointment {appointment_id}")
-                    
-                except stripe.error.StripeError as e:
-                    logger.error(f"Stripe error: {str(e)}")
-                    messages.error(request, f"Payment failed: {str(e)}")
-                    return redirect('process_payment', appointment_id)
-            else:
-                # Handle non-Stripe payment methods (cash, UPI, etc.)
-                payment = Payment.objects.create(
-                    appointment=appointment,
-                    patient=user,
-                    doctor=doctor,
-                    amount=amount,
-                    payment_method=payment_method,
-                    payment_status='completed' if payment_method == 'cash' else 'pending'
-                )
-            
-            # Generate and send invoice
-            try:
-                send_invoice_email(payment)
-            except Exception as e:
-                logger.error(f"Failed to send invoice: {str(e)}")
-            
-            # Create notification
-            create_notification(
-                user=user,
-                title="Payment Successful",
-                message=f"Payment of ₹{payment.amount} completed successfully",
-                notification_type="payment"
-            )
-            
-            messages.success(request, "Payment successful! Invoice sent to your email.")
-            return redirect('payment_success', payment.id)
-        
-        # GET request - show payment form
-        context = {
-            'appointment': appointment,
-            'doctor': doctor,
-            'email': user_email,
-            'stripe_publishable_key': settings.STRIPE_PUBLISHABLE_KEY if STRIPE_AVAILABLE else '',
-            'stripe_available': STRIPE_AVAILABLE,
-            'amount_paise': amount_paise,
-        }
-        
-        return render(request, "payment.html", context)
-        
-    except bookappointment.DoesNotExist:
-        messages.error(request, "Appointment not found")
-        return redirect('applist', user_email)
-    except Exception as e:
-        logger.error(f"Payment error: {str(e)}")
-        messages.error(request, f"Error: {str(e)}")
-        return redirect('applist', user_email)
+        amount = consultation_amount(appointment)
+    except PaymentError:
+        messages.error(request, "Consultation price is unavailable.")
+        return redirect("applist", email)
+    return render(request, "payment.html", {"appointment": appointment, "email": email,
+        "doctor": DoctorDetail.objects.filter(pk=appointment.doctoremail).first(),
+        "stripe_available": checkout_enabled(), "amount": amount})
+
+
+@csrf_exempt
+@require_POST
+def stripe_webhook(request):
+    if not settings.STRIPE_WEBHOOK_SECRET:
+        return HttpResponse(status=503)
+    try:
+        event = stripe.Webhook.construct_event(request.body, request.headers.get("Stripe-Signature", ""), settings.STRIPE_WEBHOOK_SECRET)
+    except (ValueError, stripe.SignatureVerificationError):
+        return HttpResponse(status=400)
+    try:
+        if event.type.startswith("checkout.session."):
+            apply_checkout_event(event.type, event.data.object)
+        elif event.type == "charge.refunded":
+            apply_refund(event.data.object)
+    except PaymentError:
+        return HttpResponse(status=503)
+    return HttpResponse(status=200)
 
 
 # -------------------------------------------Payment Success-------------------------------------------
@@ -1093,7 +890,7 @@ def download_invoice(request, payment_id):
     user_email = request.session.get('user_email')
     
     try:
-        payment = Payment.objects.get(id=payment_id, patient__email=user_email)
+        payment = Payment.objects.get(id=payment_id, patient__email=user_email, payment_status='completed', verified_at__isnull=False)
         
         # Generate PDF
         pdf_buffer = generate_invoice_pdf(payment)
@@ -1108,13 +905,15 @@ def download_invoice(request, payment_id):
         messages.error(request, "Payment not found")
         return redirect('userhp', user_email)
     except Exception as e:
-        messages.error(request, f"Error generating invoice: {str(e)}")
+        messages.error(request, "Unable to complete the request. Please try again.")
         return redirect('userhp', user_email)
 
 
 # -------------------------------------------Payment History-------------------------------------------
 def payment_history(request, user_email):
     """View all payment history"""
+    if request.session.get("user_email") != user_email:
+        raise PermissionDenied
     if not request.session.get('user_logged_in'):
         return redirect('login')
     
@@ -1137,6 +936,8 @@ def payment_history(request, user_email):
 # -------------------------------------------Medical Records-------------------------------------------
 def medical_records(request, user_email):
     """View patient medical records"""
+    if request.session.get("user_email") != user_email:
+        raise PermissionDenied
     if not request.session.get('user_logged_in'):
         return redirect('login')
     
@@ -1161,6 +962,8 @@ def medical_records(request, user_email):
 # -------------------------------------------Add Medical Record (Doctor)-------------------------------------------
 def add_medical_record(request, patient_email):
     """Doctor adds medical record for patient"""
+    if not doctor_has_patient(request.session.get("doctor_email"), patient_email):
+        raise PermissionDenied
     if not request.session.get('doctor_logged_in'):
         return redirect('fordoctor')
     
@@ -1184,6 +987,19 @@ def add_medical_record(request, patient_email):
                 messages.warning(request, "Diagnosis and treatment are required")
                 return redirect('add_medical_record', patient_email)
             
+            images = request.FILES.getlist("medical_images")
+            if images and not settings.ENABLE_PRIVATE_UPLOADS:
+                messages.error(request, "Medical uploads require configured persistent private storage.")
+                return redirect("add_medical_record", patient_email)
+            from django.forms import ImageField
+            try:
+                for image in images:
+                    if image.size > 5 * 1024 * 1024:
+                        raise ValidationError("Medical images must be under 5 MB.")
+                    ImageField().clean(image)
+            except ValidationError:
+                messages.error(request, "Upload valid medical images under 5 MB.")
+                return redirect("add_medical_record", patient_email)
             # Create medical record
             record = MedicalRecord.objects.create(
                 patient=patient,
@@ -1256,10 +1072,14 @@ def notifications(request):
 
 
 # -------------------------------------------Mark Notification as Read-------------------------------------------
+@require_POST
 def mark_notification_read(request, notification_id):
     """Mark notification as read"""
     try:
-        notification = Notification.objects.get(id=notification_id)
+        notification = Notification.objects.get(
+            Q(user_id=request.session.get("user_email"), user__isnull=False) |
+            Q(doctor_id=request.session.get("doctor_email"), doctor__isnull=False), id=notification_id
+        )
         notification.is_read = True
         notification.save()
         return JsonResponse({'status': 'success'})
@@ -1270,6 +1090,8 @@ def mark_notification_read(request, notification_id):
 # -------------------------------------------Patient Dashboard-------------------------------------------
 def patient_dashboard(request, user_email):
     """Patient dashboard with statistics"""
+    if request.session.get("user_email") != user_email:
+        raise PermissionDenied
     if not request.session.get('user_logged_in'):
         return redirect('login')
     
@@ -1280,7 +1102,7 @@ def patient_dashboard(request, user_email):
         total_appointments = appointmenthistory.objects.filter(useremail=user_email).count()
         upcoming_appointments = bookappointment.objects.filter(useremail=user_email).count()
         total_payments = Payment.objects.filter(patient=user).count()
-        total_spent = Payment.objects.filter(patient=user, payment_status='completed').aggregate(
+        total_spent = Payment.objects.filter(patient=user, payment_status='completed', verified_at__isnull=False).aggregate(
             total=models.Sum('amount')
         )['total'] or 0
         
@@ -1325,6 +1147,8 @@ def patient_dashboard(request, user_email):
 # -------------------------------------------Doctor Dashboard-------------------------------------------
 def doctor_dashboard(request, doctor_email):
     """Doctor dashboard with statistics"""
+    if request.session.get("doctor_email") != doctor_email:
+        raise PermissionDenied
     if not request.session.get('doctor_logged_in'):
         return redirect('fordoctor')
     
@@ -1346,7 +1170,7 @@ def doctor_dashboard(request, doctor_email):
         
         total_revenue = Payment.objects.filter(
             doctor=doctor,
-            payment_status='completed'
+            payment_status='completed', verified_at__isnull=False
         ).aggregate(total=models.Sum('amount'))['total'] or 0
         
         avg_rating = calculate_doctor_average_rating(doctor)
@@ -1361,7 +1185,7 @@ def doctor_dashboard(request, doctor_email):
         # Recent reviews
         recent_reviews = DoctorRating.objects.filter(
             doctor=doctor,
-            is_verified=True
+            is_verified=True, publication_requested=True, public_approved=True
         ).order_by('-created_at')[:5]
         
         # Unread notifications
@@ -1474,34 +1298,13 @@ def reschedule_appointment(request, appointment_id):
                 messages.warning(request, "Please select new date and time")
                 return redirect('reschedule_appointment', appointment_id)
             
-            # Create reschedule record
-            AppointmentReschedule.objects.create(
-                appointment=appointment,
-                old_date=appointment.appdate,
-                old_time=appointment.apptime,
-                new_date=new_date,
-                new_time=new_time,
-                reason=reason,
-                rescheduled_by='patient'
-            )
-            
-            # Update appointment
-            appointment.appdate = new_date
-            appointment.apptime = new_time
-            appointment.save()
-            
-            # Send email notification
             try:
-                send_mail(
-                    "Appointment Rescheduled",
-                    f"Hi {appointment.username}, Your appointment with Dr. {appointment.doctorname} has been rescheduled to {new_date} at {new_time}. Thank you.",
-                    "dentalmanagement00@gmail.com",
-                    [user_email],
-                    fail_silently=True,
-                )
-            except Exception as e:
-                logger.error(f"Email sending failed: {e}")
-            
+                appointment = appointment_service.reschedule(user_email, appointment_id, new_date, new_time, reason)
+            except appointment_service.AppointmentError as error:
+                messages.error(request, str(error))
+                return redirect("reschedule_appointment", appointment_id)
+            notify("Appointment rescheduled", f"Your appointment is now scheduled for {new_date} at {new_time}.", user_email)
+
             messages.success(request, "Appointment rescheduled successfully")
             return redirect('applist', user_email)
         
@@ -1576,6 +1379,8 @@ def join_waitlist(request, doctor_email):
 # -------------------------------------------Treatment Plans-------------------------------------------
 def create_treatment_plan(request, patient_email):
     """Doctor creates treatment plan for patient"""
+    if not doctor_has_patient(request.session.get("doctor_email"), patient_email):
+        raise PermissionDenied
     if not request.session.get('doctor_logged_in'):
         return redirect('fordoctor')
     
@@ -1644,6 +1449,8 @@ def create_treatment_plan(request, patient_email):
 # -------------------------------------------View Treatment Plans-------------------------------------------
 def view_treatment_plans(request, user_email):
     """View patient treatment plans"""
+    if request.session.get("user_email") != user_email:
+        raise PermissionDenied
     if not request.session.get('user_logged_in'):
         return redirect('login')
     
@@ -1773,7 +1580,7 @@ def enable_2fa_view(request):
             
             return redirect('patient_dashboard' if user_type == 'patient' else 'doctor_dashboard', user_email)
         except Exception as e:
-            messages.error(request, f"Error: {str(e)}")
+            messages.error(request, "Unable to complete the request. Please try again.")
     
     context = {
         'email': user_email,
@@ -1808,75 +1615,32 @@ def disable_2fa_view(request):
             
             return redirect('patient_dashboard' if user_type == 'patient' else 'doctor_dashboard', user_email)
         except Exception as e:
-            messages.error(request, f"Error: {str(e)}")
+            messages.error(request, "Unable to complete the request. Please try again.")
     
     return redirect('enable_2fa_view')
 
 
+@require_POST
 def request_2fa_otp(request):
-    """Request 2FA OTP"""
-    if request.method == 'POST':
-        email = request.POST.get('email')
-        user_type = request.POST.get('user_type', 'patient')
-        
-        try:
-            if user_type == 'patient':
-                user = UserDetail.objects.get(email=email)
-                create_2fa_otp(user=user)
-            else:
-                doctor = DoctorDetail.objects.get(email=email)
-                create_2fa_otp(doctor=doctor)
-            
-            request.session['2fa_email'] = email
-            request.session['2fa_user_type'] = user_type
-            messages.success(request, "OTP sent to your email")
-            return redirect('verify_2fa_view')
-        except Exception as e:
-            messages.error(request, f"Error: {str(e)}")
-            return redirect('login')
-    
-    return redirect('login')
+    if not request.session.get("2fa_email"):
+        raise PermissionDenied
+    return redirect("verify_2fa_view")
 
 
 def verify_2fa_view(request):
-    """Verify 2FA OTP"""
-    email = request.session.get('2fa_email')
-    user_type = request.session.get('2fa_user_type', 'patient')
-    
-    if not email:
-        return redirect('login')
-    
-    if request.method == 'POST':
-        otp_code = request.POST.get('otp_code')
-        
-        try:
-            if user_type == 'patient':
-                user = UserDetail.objects.get(email=email)
-                if verify_2fa_otp(otp_code, user=user):
-                    request.session['2fa_verified'] = True
-                    request.session['user_logged_in'] = True
-                    request.session['user_email'] = email
-                    messages.success(request, "2FA verified successfully")
-                    return redirect('userhp', email)
-            else:
-                doctor = DoctorDetail.objects.get(email=email)
-                if verify_2fa_otp(otp_code, doctor=doctor):
-                    request.session['2fa_verified'] = True
-                    request.session['doctor_logged_in'] = True
-                    request.session['doctor_email'] = email
-                    messages.success(request, "2FA verified successfully")
-                    return redirect('doctors', email)
-            
-            messages.error(request, "Invalid or expired OTP")
-        except Exception as e:
-            messages.error(request, f"Error: {str(e)}")
-    
-    context = {
-        'email': email,
-        'user_type': user_type
-    }
-    
-    return render(request, "verify_2fa.html", context)
+    email = request.session.get("2fa_email")
+    role = request.session.get("2fa_user_type")
+    if not email or role not in ("patient", "doctor"):
+        return redirect("login")
+    profile = (UserDetail if role == "patient" else DoctorDetail).objects.filter(pk=email).first()
+    if not profile or request.session.get("2fa_password") != password_signature(profile):
+        request.session.flush()
+        return redirect("login")
+    if request.method == "POST":
+        if verify_2fa_otp(request.POST.get("otp_code", ""), **{"user" if role == "patient" else "doctor": profile}):
+            return establish_session(request, role, email)
+        messages.error(request, "Invalid or expired code")
+    return render(request, "verify_2fa.html", {"email": email, "user_type": role})
 
 
 # ============================================================================
@@ -1973,9 +1737,8 @@ from reportlab.pdfgen import canvas
 
 def generate_report_view(request):
     """Generate and download reports"""
-    if not request.session.get('user_logged_in'):
-        messages.error(request, "Please login first")
-        return redirect('login')
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     if request.method == 'POST':
         report_type = request.POST.get('report_type')
@@ -1990,6 +1753,9 @@ def generate_report_view(request):
             if end_date:
                 end_date = datetime.strptime(end_date, '%Y-%m-%d').date()
             
+            if not settings.ENABLE_PRIVATE_UPLOADS:
+                messages.error(request, "Reports require persistent private storage.")
+                return redirect("view_reports")
             # Generate report
             file_path, report_data = generate_report(report_type, file_format, start_date, end_date)
             
@@ -2009,7 +1775,7 @@ def generate_report_view(request):
                 return response
                 
         except Exception as e:
-            messages.error(request, f"Report generation failed: {str(e)}")
+            messages.error(request, "Unable to complete the request. Please try again.")
             return redirect('analytics_dashboard')
     
     return render(request, 'generate_report.html', {
@@ -2020,9 +1786,8 @@ def generate_report_view(request):
 
 def view_reports(request):
     """View all generated reports"""
-    if not request.session.get('user_logged_in'):
-        messages.error(request, "Please login first")
-        return redirect('login')
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     reports = Report.objects.all().order_by('-generated_at')[:50]
     
@@ -2039,9 +1804,8 @@ def view_reports(request):
 
 def analytics_dashboard(request):
     """Main analytics dashboard with charts and statistics"""
-    if not request.session.get('user_logged_in'):
-        messages.error(request, "Please login first")
-        return redirect('login')
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     try:
         user_email = request.session.get('user_email', '')
@@ -2053,7 +1817,7 @@ def analytics_dashboard(request):
         
         # Revenue data
         from home.models import Payment
-        total_revenue = Payment.objects.filter(payment_status='completed').aggregate(
+        total_revenue = Payment.objects.filter(payment_status='completed', verified_at__isnull=False).aggregate(
             total=models.Sum('amount')
         )['total'] or 0
         
@@ -2069,7 +1833,7 @@ def analytics_dashboard(request):
         for i in range(6):
             month_date = datetime.now() - timedelta(days=30*i)
             month_revenue = Payment.objects.filter(
-                payment_status='completed',
+                payment_status='completed', verified_at__isnull=False,
                 payment_date__year=month_date.year,
                 payment_date__month=month_date.month
             ).aggregate(total=models.Sum('amount'))['total'] or 0
@@ -2096,7 +1860,7 @@ def analytics_dashboard(request):
             'total_appointments': total_appointments,
             'total_revenue': total_revenue,
             'recent_appointments': recent_appointments,
-            'monthly_revenue': json.dumps(monthly_revenue),
+            'monthly_revenue': monthly_revenue,
             'top_doctors': list(top_doctors),
             'gender_distribution': list(gender_distribution),
             'check': request.session.get('user_logged_in', False),
@@ -2107,8 +1871,8 @@ def analytics_dashboard(request):
         return render(request, 'analytics_dashboard.html', context)
         
     except Exception as e:
-        logger.error(f"Analytics dashboard error: {str(e)}")
-        messages.error(request, f"Failed to load analytics: {str(e)}")
+        logger.warning("Analytics dashboard failed")
+        messages.error(request, "Unable to complete the request. Please try again.")
         # Redirect back to appropriate page based on user type
         user_email = request.session.get('user_email', '')
         if user_email:
@@ -2127,8 +1891,8 @@ def analytics_dashboard(request):
 
 def export_appointments_csv(request):
     """Export appointments to CSV"""
-    if not request.session.get('user_logged_in'):
-        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = 'attachment; filename="appointments.csv"'
@@ -2154,8 +1918,8 @@ def export_appointments_csv(request):
 
 def export_payments_csv(request):
     """Export payments to CSV"""
-    if not request.session.get('user_logged_in'):
-        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     from home.models import Payment
     
@@ -2182,8 +1946,8 @@ def export_payments_csv(request):
 
 def export_medical_records_csv(request):
     """Export medical records to CSV"""
-    if not request.session.get('user_logged_in'):
-        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     from home.models import MedicalRecord
     
@@ -2209,9 +1973,8 @@ def export_medical_records_csv(request):
 
 def export_data_view(request):
     """Data export page"""
-    if not request.session.get('user_logged_in'):
-        messages.error(request, "Please login first")
-        return redirect('login')
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     return render(request, 'export_data.html', {
         'check': request.session.get('user_logged_in', False),
@@ -2225,8 +1988,8 @@ def export_data_view(request):
 
 def api_revenue_analytics(request):
     """API endpoint for revenue analytics"""
-    if not request.session.get('user_logged_in'):
-        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     from home.models import Payment
     
@@ -2239,7 +2002,7 @@ def api_revenue_analytics(request):
     for i in range(days):
         date = start_date + timedelta(days=i)
         revenue = Payment.objects.filter(
-            payment_status='completed',
+            payment_status='completed', verified_at__isnull=False,
             payment_date__date=date.date()
         ).aggregate(total=models.Sum('amount'))['total'] or 0
         
@@ -2253,8 +2016,8 @@ def api_revenue_analytics(request):
 
 def api_appointment_trends(request):
     """API endpoint for appointment trends"""
-    if not request.session.get('user_logged_in'):
-        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     # Get date range
     days = int(request.GET.get('days', 30))
@@ -2276,8 +2039,8 @@ def api_appointment_trends(request):
 
 def api_doctor_performance(request):
     """API endpoint for doctor performance"""
-    if not request.session.get('user_logged_in'):
-        return JsonResponse({'error': 'Unauthorized'}, status=401)
+    if not is_admin(request.user):
+        raise PermissionDenied
     
     from django.db.models import Count, Avg
     from home.models import DoctorRating, Payment
@@ -2292,7 +2055,7 @@ def api_doctor_performance(request):
         # Revenue
         revenue = Payment.objects.filter(
             doctor=doctor,
-            payment_status='completed'
+            payment_status='completed', verified_at__isnull=False
         ).aggregate(total=models.Sum('amount'))['total'] or 0
         
         # Rating

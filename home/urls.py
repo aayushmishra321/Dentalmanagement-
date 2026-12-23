@@ -25,6 +25,7 @@ urlpatterns = [
     # Phase 2: Advanced Features URLs
     path("rate-doctor/<doctor_email>/", views.rate_doctor, name="rate_doctor"),
     path("doctor-profile/<doctor_email>/", views.doctor_profile, name="doctor_profile"),
+    path("stripe/webhook/", views.stripe_webhook, name="stripe_webhook"),
     path("payment/<int:appointment_id>/", views.process_payment, name="process_payment"),
     path("payment-success/<int:payment_id>/", views.payment_success, name="payment_success"),
     path("download-invoice/<int:payment_id>/", views.download_invoice, name="download_invoice"),

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Clinic assistant{% endblock %} | DentalCare</title>
+{% include "clinic_head.html" %}
+{% load static %}<link rel="stylesheet" href="{% static 'cssfiles/ai.css' %}">
+</head>
+<body>
+{% include "clinic_navigation.html" %}
+<main class="ai-page">
+{% if messages %}{% for message in messages %}<p class="ai-message" role="status">{{ message }}</p>{% endfor %}{% endif %}
+{% block content %}{% endblock %}
+</main>
+<script>
+document.querySelectorAll("form[data-loading]").forEach(form => form.addEventListener("submit", () => {
+    const button = form.querySelector("button[type=submit]");
+    if (button) { button.disabled = true; button.textContent = "Working…"; }
+}));
+</script>
+</body>
+</html>

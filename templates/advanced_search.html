@@ -10,7 +10,7 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             min-height: 100vh;
             padding: 20px;
         }
@@ -23,7 +23,7 @@
             overflow: hidden;
         }
         .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             padding: 30px;
             text-align: center;
@@ -50,11 +50,11 @@
         }
         .search-input:focus {
             outline: none;
-            border-color: #667eea;
+            border-color: #087d79;
         }
         .btn-search {
             padding: 15px 30px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             border: none;
             border-radius: 10px;
@@ -76,9 +76,9 @@
             transition: all 0.3s;
         }
         .tab.active {
-            background: #667eea;
+            background: #087d79;
             color: white;
-            border-color: #667eea;
+            border-color: #087d79;
         }
         .results-section { margin-top: 30px; }
         .result-card {
@@ -90,7 +90,7 @@
             transition: all 0.3s;
         }
         .result-card:hover {
-            border-color: #667eea;
+            border-color: #087d79;
             box-shadow: 0 5px 20px rgba(102, 126, 234, 0.2);
         }
         .result-title { font-size: 20px; color: #333; font-weight: 600; margin-bottom: 10px; }
@@ -114,8 +114,10 @@
             .search-form { grid-template-columns: 1fr; }
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="container">
         <div class="header">
             <h1>🔍 Advanced Search</h1>

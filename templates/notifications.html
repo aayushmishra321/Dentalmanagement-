@@ -14,7 +14,7 @@
         }
         
         .page-header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             padding: 40px;
             border-radius: 15px;
@@ -36,7 +36,7 @@
         
         .mark-all-btn:hover {
             background: white;
-            color: #667eea;
+            color: #087d79;
         }
         
         .notifications-list {
@@ -65,7 +65,7 @@
         
         .notification-item.unread {
             background: #f0f4ff;
-            border-left: 4px solid #667eea;
+            border-left: 4px solid #087d79;
         }
         
         .notification-icon {
@@ -95,7 +95,7 @@
         }
         
         .notification-badge {
-            background: #667eea;
+            background: #087d79;
             color: white;
             padding: 4px 10px;
             border-radius: 15px;
@@ -131,8 +131,10 @@
             }
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="notifications-container">
         <div class="page-header">
             <div>
@@ -194,7 +196,7 @@
         
         <div style="text-align: center; margin-top: 30px;">
             <a href="{% if recipient_type == 'user' %}{% url 'userhp' email %}{% else %}{% url 'doctors' email %}{% endif %}" 
-               style="padding: 12px 30px; background: #667eea; color: white; text-decoration: none; border-radius: 8px; display: inline-block;">
+               style="padding: 12px 30px; background: #087d79; color: white; text-decoration: none; border-radius: 8px; display: inline-block;">
                 ← Back to Dashboard
             </a>
         </div>

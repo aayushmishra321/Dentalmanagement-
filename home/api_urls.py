@@ -26,12 +26,16 @@ router.register(r'treatment-plans', api_views.TreatmentPlanViewSet, basename='ap
 router.register(r'treatment-sessions', api_views.TreatmentSessionViewSet, basename='api-treatment-sessions')
 
 urlpatterns = [
+    path('web/', include('home.web_urls')),
+    path('ai/', include('clinic_ai.api_urls')),
     # Authentication endpoints
     path('auth/register/', api_views.api_register, name='api-register'),
     path('auth/login/', api_views.api_login, name='api-login'),
     path('auth/request-2fa/', api_views.api_request_2fa, name='api-request-2fa'),
     path('auth/verify-2fa/', api_views.api_verify_2fa, name='api-verify-2fa'),
     
+    path('auth/refresh/', api_views.ClinicRefreshView.as_view(), name='api-refresh'),
+    path('auth/revoke/', api_views.TokenBlacklistView.as_view(), name='api-revoke'),
     # Search endpoint
     path('search/', api_views.api_search, name='api-search'),
     

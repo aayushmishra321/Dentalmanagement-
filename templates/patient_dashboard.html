@@ -14,7 +14,7 @@
         }
         
         .welcome-section {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             padding: 40px;
             border-radius: 15px;
@@ -53,7 +53,7 @@
         .stat-value {
             font-size: 2.5rem;
             font-weight: bold;
-            color: #667eea;
+            color: #087d79;
             margin-bottom: 5px;
         }
         
@@ -91,7 +91,7 @@
         }
         
         .view-all-link {
-            color: #667eea;
+            color: #087d79;
             text-decoration: none;
             font-size: 0.9rem;
         }
@@ -163,7 +163,7 @@
         }
         
         .action-btn:hover {
-            border-color: #667eea;
+            border-color: #087d79;
             background: #f0f4ff;
             transform: translateY(-2px);
         }
@@ -185,8 +185,10 @@
             }
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="dashboard-container">
         <div class="welcome-section">
             <h1>Welcome back, {{ user.name }}! 👋</h1>

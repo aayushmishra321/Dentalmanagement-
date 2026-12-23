@@ -10,7 +10,7 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             min-height: 100vh;
             padding: 20px;
         }
@@ -23,7 +23,7 @@
             overflow: hidden;
         }
         .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             padding: 30px;
             text-align: center;
@@ -32,7 +32,7 @@
         .form-container { padding: 40px; }
         .info-box {
             background: #f0f4ff;
-            border-left: 4px solid #667eea;
+            border-left: 4px solid #087d79;
             padding: 15px;
             margin-bottom: 25px;
             border-radius: 8px;
@@ -58,13 +58,13 @@
         .form-group textarea { resize: vertical; min-height: 80px; }
         .form-group input:focus, .form-group textarea:focus {
             outline: none;
-            border-color: #667eea;
+            border-color: #087d79;
             box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
         }
         .btn-submit {
             width: 100%;
             padding: 15px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             border: none;
             border-radius: 10px;
@@ -89,8 +89,10 @@
         }
         .btn-back:hover { background: #e0e0e0; }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="container">
         <div class="header">
             <h1>Join Waitlist</h1>

@@ -3,7 +3,10 @@ Security utilities for Phase 4: Enhanced Security
 Includes 2FA, audit logging, permissions, and rate limiting
 """
 
-import random
+import secrets
+import smtplib
+from django.db import transaction
+from django.contrib.auth.hashers import make_password, check_password
 import string
 from datetime import datetime, timedelta
 from django.utils import timezone
@@ -21,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 def generate_otp(length=6):
     """Generate a random OTP code"""
-    return ''.join(random.choices(string.digits, k=length))
+    return ''.join(secrets.choice(string.digits) for _ in range(length))
 
 
 def create_2fa_otp(user=None, doctor=None):
@@ -35,11 +38,13 @@ def create_2fa_otp(user=None, doctor=None):
     # Calculate expiry
     expires_at = timezone.now() + timedelta(seconds=settings.TWO_FACTOR_OTP_EXPIRY)
     
+    # Invalidate prior challenges.
+    TwoFactorAuth.objects.filter(user=user, doctor=doctor, is_used=False).update(is_used=True)
     # Create 2FA record
     two_factor = TwoFactorAuth.objects.create(
         user=user,
         doctor=doctor,
-        otp_code=otp_code,
+        otp_code=make_password(otp_code),
         expires_at=expires_at,
         is_used=False
     )
@@ -49,63 +54,47 @@ def create_2fa_otp(user=None, doctor=None):
     recipient_name = user.name if user else doctor.name
     
     try:
-        send_mail(
+        delivered = send_mail(
             'Your Login OTP',
             f'Hi {recipient_name},\n\nYour OTP for login is: {otp_code}\n\nThis OTP will expire in {settings.TWO_FACTOR_OTP_EXPIRY // 60} minutes.\n\nIf you did not request this, please ignore this email.\n\nThank you,\nDental Management System',
-            settings.EMAIL_HOST_USER,
+            settings.DEFAULT_FROM_EMAIL,
             [recipient_email],
             fail_silently=False,
         )
-        logger.info(f"2FA OTP sent to {recipient_email}")
+        if delivered != 1:
+            raise RuntimeError('Email delivery failed')
+        logger.info('Two-factor challenge delivered')
         return two_factor
-    except Exception as e:
-        logger.error(f"Failed to send 2FA OTP: {str(e)}")
+    except Exception as error:
+        smtp_code = error.smtp_code if isinstance(error, smtplib.SMTPResponseException) else None
+        logger.warning("Two-factor email delivery failed (%s, SMTP status: %s)",
+                       type(error).__name__, smtp_code if smtp_code is not None else "unavailable")
         two_factor.delete()
         raise
 
 
+@transaction.atomic
 def verify_2fa_otp(otp_code, user=None, doctor=None):
-    """Verify 2FA OTP"""
-    try:
-        # Find the OTP
-        query = TwoFactorAuth.objects.filter(
-            otp_code=otp_code,
-            is_used=False
-        )
-        
-        if user:
-            query = query.filter(user=user)
-        elif doctor:
-            query = query.filter(doctor=doctor)
-        else:
-            return False
-        
-        two_factor = query.first()
-        
-        if not two_factor:
-            return False
-        
-        # Check if OTP is valid
-        if not two_factor.is_valid():
-            return False
-        
-        # Mark as used
-        two_factor.is_used = True
-        two_factor.save()
-        
-        return True
-        
-    except Exception as e:
-        logger.error(f"Error verifying 2FA OTP: {str(e)}")
+    if bool(user) == bool(doctor):
         return False
+    challenge = TwoFactorAuth.objects.select_for_update().filter(
+        user=user, doctor=doctor, is_used=False
+    ).first()
+    if not challenge or not challenge.is_valid() or challenge.attempts >= settings.TWO_FACTOR_MAX_ATTEMPTS:
+        return False
+    challenge.attempts += 1
+    valid = check_password(otp_code, challenge.otp_code)
+    challenge.is_used = valid or challenge.attempts >= settings.TWO_FACTOR_MAX_ATTEMPTS
+    challenge.save(update_fields=["attempts", "is_used"])
+    return valid
 
 
 def enable_2fa(user=None, doctor=None):
-    """Enable 2FA for user or doctor"""
-    if user:
-        TwoFactorAuth.objects.filter(user=user).update(is_enabled=True)
-    elif doctor:
-        TwoFactorAuth.objects.filter(doctor=doctor).update(is_enabled=True)
+    if bool(user) == bool(doctor):
+        return
+    if not TwoFactorAuth.objects.filter(user=user, doctor=doctor, is_enabled=True).exists():
+        TwoFactorAuth.objects.create(user=user, doctor=doctor, is_enabled=True, is_used=True,
+            otp_code=make_password(None), expires_at=timezone.now())
 
 
 def disable_2fa(user=None, doctor=None):
@@ -188,9 +177,9 @@ def log_audit(request, action, resource_type=None, resource_id=None, description
             request_path=request.path,
             status_code=status_code
         )
-        logger.debug(f"Audit log created: {action} by {user or doctor or 'Anonymous'}")
+        logger.debug("Audit log created")
     except Exception as e:
-        logger.error(f"Failed to create audit log: {str(e)}")
+        logger.warning("Audit log write failed")
 
 
 # ============================================================================
@@ -213,7 +202,7 @@ def assign_role(user=None, doctor=None, role='patient', assigned_by=None):
         
         return user_role
     except Exception as e:
-        logger.error(f"Failed to assign role: {str(e)}")
+        logger.warning("Role assignment failed")
         return None
 
 
@@ -233,7 +222,7 @@ def remove_role(user=None, doctor=None, role=None):
         query.update(is_active=False)
         return True
     except Exception as e:
-        logger.error(f"Failed to remove role: {str(e)}")
+        logger.warning("Role removal failed")
         return False
 
 

@@ -1,5 +1,6 @@
 
 from django.db import models
+from django.contrib.auth.hashers import identify_hasher, make_password, is_password_usable
 
 # Create your models here.
 
@@ -15,7 +16,16 @@ class UserDetail(models.Model):
     gender=models.CharField( max_length=50,null=False)
     address=models.TextField(null=False)
     pincode=models.CharField(max_length=10,null=False)
-    password=models.CharField(max_length=100,null=False)
+    password=models.CharField(max_length=128,null=False)
+
+    def save(self, *args, **kwargs):
+        if is_password_usable(self.password):
+            try:
+                identify_hasher(self.password)
+            except ValueError:
+                self.password = make_password(self.password)
+        super().save(*args, **kwargs)
+
 
 
 
@@ -47,7 +57,16 @@ class DoctorDetail(models.Model):
     clinicname=models.TextField(null=False)
     city=models.CharField(max_length=200)
     consultationfee=models.CharField(max_length=10)
-    password=models.CharField(max_length=100,null=False)
+    password=models.CharField(max_length=128,null=False)
+
+    def save(self, *args, **kwargs):
+        if is_password_usable(self.password):
+            try:
+                identify_hasher(self.password)
+            except ValueError:
+                self.password = make_password(self.password)
+        super().save(*args, **kwargs)
+
 
 # book appointment
 class bookappointment(models.Model):
@@ -62,6 +81,13 @@ class bookappointment(models.Model):
     apptime=models.CharField(max_length=100)
     consultationfee=models.CharField(max_length=10)
     payment=models.CharField(max_length=100)
+    reminder_sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["doctoremail", "appdate", "apptime"]),
+            models.Index(fields=["useremail", "appdate"]),
+        ]
 
 
 #  appointment history
@@ -94,6 +120,8 @@ class DoctorRating(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     is_verified = models.BooleanField(default=False)  # Only patients who had appointments
+    publication_requested = models.BooleanField(default=False)
+    public_approved = models.BooleanField(default=False)
     
     class Meta:
         unique_together = ('doctor', 'patient')
@@ -172,7 +200,7 @@ class PatientAllergy(models.Model):
 
 # Payment Records
 class Payment(models.Model):
-    appointment = models.ForeignKey(bookappointment, on_delete=models.CASCADE, related_name='payments', null=True, blank=True)
+    appointment = models.ForeignKey(bookappointment, on_delete=models.SET_NULL, related_name='payments', null=True, blank=True)
     patient = models.ForeignKey(UserDetail, on_delete=models.CASCADE, related_name='payments')
     doctor = models.ForeignKey(DoctorDetail, on_delete=models.CASCADE, related_name='received_payments')
     
@@ -189,14 +217,17 @@ class Payment(models.Model):
         ('pending', 'Pending'),
         ('completed', 'Completed'),
         ('failed', 'Failed'),
-        ('refunded', 'Refunded')
+        ('refunded', 'Refunded'),
+        ('cancelled', 'Cancelled')
     ], default='pending')
     
     # Transaction Details
     transaction_id = models.CharField(max_length=200, unique=True, blank=True, null=True)
     payment_date = models.DateTimeField(auto_now_add=True)
+    verified_at = models.DateTimeField(null=True, blank=True, editable=False)
     
     # Stripe Payment Details
+    stripe_checkout_session_id = models.CharField(max_length=200, unique=True, blank=True, null=True)
     stripe_payment_intent_id = models.CharField(max_length=200, blank=True, null=True)
     stripe_charge_id = models.CharField(max_length=200, blank=True, null=True)
     stripe_customer_id = models.CharField(max_length=200, blank=True, null=True)
@@ -215,10 +246,9 @@ class Payment(models.Model):
         return f"Payment - {self.patient.name} - ₹{self.amount} - {self.payment_status}"
     
     def save(self, *args, **kwargs):
-        # Auto-generate invoice number if not exists
-        if not self.invoice_number:
-            from datetime import datetime
-            self.invoice_number = f"INV-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+        if self.payment_status == "completed" and self.verified_at and not self.invoice_number:
+            from uuid import uuid4
+            self.invoice_number = f"INV-{uuid4().hex.upper()}"
         super().save(*args, **kwargs)
 
 
@@ -301,7 +331,7 @@ class RecurringAppointment(models.Model):
 
 # Appointment Rescheduling History
 class AppointmentReschedule(models.Model):
-    appointment = models.ForeignKey(bookappointment, on_delete=models.CASCADE, related_name='reschedules')
+    appointment = models.ForeignKey(bookappointment, on_delete=models.SET_NULL, related_name='reschedules', null=True, blank=True)
     old_date = models.CharField(max_length=200)
     old_time = models.CharField(max_length=100)
     new_date = models.CharField(max_length=200)
@@ -335,7 +365,7 @@ class AppointmentWaitlist(models.Model):
 
 # No-show Tracking
 class AppointmentNoShow(models.Model):
-    appointment = models.OneToOneField(bookappointment, on_delete=models.CASCADE, related_name='no_show')
+    appointment = models.OneToOneField(bookappointment, on_delete=models.SET_NULL, related_name='no_show', null=True, blank=True)
     patient = models.ForeignKey(UserDetail, on_delete=models.CASCADE, related_name='no_shows')
     doctor = models.ForeignKey(DoctorDetail, on_delete=models.CASCADE, related_name='patient_no_shows')
     
@@ -407,7 +437,8 @@ class TwoFactorAuth(models.Model):
     user = models.ForeignKey(UserDetail, on_delete=models.CASCADE, related_name='two_factor_auth', null=True, blank=True)
     doctor = models.ForeignKey(DoctorDetail, on_delete=models.CASCADE, related_name='two_factor_auth', null=True, blank=True)
     
-    otp_code = models.CharField(max_length=6)
+    otp_code = models.CharField(max_length=128)
+    attempts = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
     is_used = models.BooleanField(default=False)
@@ -418,7 +449,7 @@ class TwoFactorAuth(models.Model):
     
     def __str__(self):
         recipient = self.user.email if self.user else self.doctor.email
-        return f"2FA - {recipient} - {self.otp_code}"
+        return "Two-factor authentication record"
     
     def is_valid(self):
         """Check if OTP is still valid"""
@@ -687,3 +718,11 @@ class AnalyticsCache(models.Model):
         """Check if cache is still valid"""
         from django.utils import timezone
         return timezone.now() < self.expires_at
+from django.db import models
+from django.utils import timezone
+
+
+class RateLimitBucket(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    count = models.PositiveIntegerField(default=0)
+    expires_at = models.DateTimeField(default=timezone.now, db_index=True)

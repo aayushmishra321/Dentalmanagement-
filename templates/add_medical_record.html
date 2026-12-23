@@ -21,7 +21,7 @@
         }
         
         .form-header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             padding: 30px;
         }
@@ -68,7 +68,7 @@
         textarea:focus,
         select:focus {
             outline: none;
-            border-color: #667eea;
+            border-color: #087d79;
         }
         
         textarea {
@@ -102,7 +102,7 @@
         }
         
         .file-upload:hover {
-            border-color: #667eea;
+            border-color: #087d79;
             background: #f8f9fa;
         }
         
@@ -118,7 +118,7 @@
         .submit-btn {
             width: 100%;
             padding: 15px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             border: none;
             border-radius: 8px;
@@ -136,12 +136,14 @@
         .back-link {
             display: inline-block;
             margin-bottom: 20px;
-            color: #667eea;
+            color: #087d79;
             text-decoration: none;
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="form-container">
         <a href="{% url 'doctors' email %}" class="back-link">← Back to Schedule</a>
         

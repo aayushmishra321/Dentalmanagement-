@@ -1,0 +1,12 @@
+{% extends "ai_base.html" %}
+{% block title %}Medical record summary{% endblock %}
+{% block content %}
+<header class="ai-heading"><p class="ai-kicker">Doctor workspace</p><h1>Medical record summary</h1><p>{{ patient.name }} · Draft summaries require clinical review and do not modify original records.</p></header>
+<section class="ai-card"><form method="post" class="ai-form" data-loading>{% csrf_token %}<input type="hidden" name="action" value="generate">
+{% if synthetic_enabled %}<label class="ai-consent"><input type="checkbox" name="synthetic" value="yes"> Use Gemini for this verified synthetic demonstration patient.</label>{% endif %}
+<button type="submit">Create summary draft</button></form></section>
+{% for summary in summaries %}<section class="ai-card"><h2>{% if summary.reviewed_at %}Doctor-reviewed summary{% else %}Unreviewed generated draft{% endif %}</h2><p>{{ summary.created_at }}</p>
+{% if summary.reviewed_at %}<p>{{ summary.content|linebreaksbr }}</p>{% else %}
+<form method="post" class="ai-form">{% csrf_token %}<input type="hidden" name="action" value="review"><input type="hidden" name="summary_id" value="{{ summary.pk }}"><label for="summary-{{ summary.pk }}">Review and edit</label><textarea id="summary-{{ summary.pk }}" name="content" rows="12" maxlength="12000" required>{{ summary.content }}</textarea><label class="ai-consent"><input type="checkbox" name="confirm" value="yes" required> I reviewed this summary against the original records.</label><button type="submit">Save reviewed summary</button></form>{% endif %}</section>
+{% empty %}<section class="ai-card"><p>No summaries have been generated.</p></section>{% endfor %}
+{% endblock %}

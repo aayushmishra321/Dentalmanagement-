@@ -10,7 +10,7 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             min-height: 100vh;
             padding: 20px;
         }
@@ -98,8 +98,10 @@
         }
         .btn-back:hover { background: #e0e0e0; }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="container">
         <div class="header">
             <h1>Mark Patient as No-Show</h1>

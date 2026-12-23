@@ -1,0 +1,47 @@
+{% if request.session.user_logged_in or request.session.doctor_logged_in or request.user.is_superuser %}
+<aside class="clinic-sidebar" aria-label="Clinic navigation">
+    <div class="clinic-wordmark"><span class="clinic-brand-mark">D</span><strong>DentalCare</strong></div>
+    <details class="clinic-menu" open>
+        <summary>Navigation</summary>
+        <nav>
+        {% if request.session.user_logged_in %}
+            {% with patient=request.session.user_email %}
+            <a href="{% url 'patient_dashboard' patient %}">Overview</a>
+            <a href="{% url 'clinic_ai:chat' %}">Clinic support</a>
+            <a href="{% url 'clinic_ai:appointments' %}">Appointment assistant</a>
+            <a href="{% url 'appointment' patient %}">Find a dentist</a>
+            <a href="{% url 'applist' patient %}">Appointments</a>
+            <a href="{% url 'medical_records' patient %}">Medical records</a>
+            <a href="{% url 'view_treatment_plans' patient %}">Treatment plans</a>
+            <a href="{% url 'payment_history' patient %}">Payments</a>
+            <a href="{% url 'notifications' %}">Notifications</a>
+            <a href="{% url 'userdetail' patient %}">My profile</a>
+            <a href="{% url 'enable_2fa_view' %}">Security settings</a>
+            {% endwith %}
+        {% elif request.session.doctor_logged_in %}
+            {% with doctor=request.session.doctor_email %}
+            <a href="{% url 'doctor_dashboard' doctor %}">Overview</a>
+            <a href="{% url 'doctors' doctor %}">Today's schedule</a>
+            <a href="{% url 'notifications' %}">Notifications</a>
+            <a href="{% url 'enable_2fa_view' %}">Security settings</a>
+            {% endwith %}
+        {% elif request.user.is_superuser %}
+            <a href="{% url 'analytics_dashboard' %}">Overview</a>
+            <a href="{% url 'clinic_ai:insights' %}">AI insights</a>
+            <a href="{% url 'generate_report' %}">Generate report</a>
+            <a href="{% url 'view_reports' %}">Reports</a>
+            <a href="{% url 'export_data' %}">Export data</a>
+            <a href="{% url 'admin:index' %}">Administration</a>
+        {% endif %}
+        </nav>
+    </details>
+    <div class="clinic-sidebar-footer">
+        <button type="button" data-theme-toggle aria-label="Change color theme">Change theme</button>
+        {% if request.session.user_logged_in or request.session.doctor_logged_in %}
+        <a href="{% url 'userlogout' %}">Sign out</a>
+        {% endif %}
+    </div>
+</aside>
+{% else %}
+<button type="button" class="clinic-public-theme" data-theme-toggle aria-label="Change color theme">Change theme</button>
+{% endif %}

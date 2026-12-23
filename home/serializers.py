@@ -35,11 +35,11 @@ class DoctorDetailSerializer(serializers.ModelSerializer):
                   'consultationfee', 'average_rating', 'total_ratings']
         extra_kwargs = {'password': {'write_only': True}}
     
-    def get_average_rating(self, obj):
+    def get_average_rating(self, obj) -> float:
         from home.utils import calculate_doctor_average_rating
         return calculate_doctor_average_rating(obj)
     
-    def get_total_ratings(self, obj):
+    def get_total_ratings(self, obj) -> int:
         return DoctorRating.objects.filter(doctor=obj, is_verified=True).count()
 
 
@@ -185,7 +185,7 @@ class TreatmentPlanSerializer(serializers.ModelSerializer):
         model = TreatmentPlan
         fields = '__all__'
     
-    def get_progress_percentage(self, obj):
+    def get_progress_percentage(self, obj) -> float:
         if obj.total_sessions > 0:
             return (obj.completed_sessions / obj.total_sessions * 100)
         return 0
@@ -208,7 +208,7 @@ class AuditLogSerializer(serializers.ModelSerializer):
         model = AuditLog
         fields = '__all__'
     
-    def get_actor(self, obj):
+    def get_actor(self, obj) -> str:
         if obj.user:
             return f"Patient: {obj.user.name}"
         elif obj.doctor:

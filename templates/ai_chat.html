@@ -1,0 +1,22 @@
+{% extends "ai_base.html" %}
+{% block title %}Clinic support{% endblock %}
+{% block content %}
+<header class="ai-heading"><p class="ai-kicker">Patient support</p><h1>Ask the clinic</h1><p>Get answers from approved clinic documents in English or Hindi. For personal medical concerns, speak with your dentist.</p></header>
+<section class="ai-card ai-conversation" aria-label="Conversation">
+{% for message in history %}
+<article class="ai-bubble {{ message.role }}">
+    <strong>{% if message.role == "user" %}You{% else %}Clinic assistant{% endif %}</strong>
+    <p>{{ message.content|linebreaksbr }}</p>
+    {% if message.citations %}<details><summary>Sources ({{ message.citations|length }})</summary>
+    {% for source in message.citations %}<blockquote><strong>{{ source.title }}</strong><p>{{ source.excerpt }}</p></blockquote>{% endfor %}
+    </details>{% endif %}
+</article>
+{% empty %}<p class="ai-empty">Ask about clinic services, fees, opening hours or appointment policies.</p>{% endfor %}
+<form method="post" class="ai-form" data-loading>
+{% csrf_token %}
+<label for="question">Your question</label><textarea id="question" name="question" rows="3" maxlength="1200" required placeholder="What is the clinic's appointment policy?"></textarea>
+<label class="ai-consent"><input type="checkbox" name="consent" value="yes" required> I understand this question is processed by an AI provider and contains no personal medical or identifying information.</label>
+<button type="submit">Send message</button>
+</form>
+</section>
+{% endblock %}

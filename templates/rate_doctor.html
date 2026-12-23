@@ -24,7 +24,7 @@
         }
         
         .doctor-info h2 {
-            color: #667eea;
+            color: #087d79;
             margin-bottom: 10px;
         }
         
@@ -80,13 +80,13 @@
         
         textarea:focus {
             outline: none;
-            border-color: #667eea;
+            border-color: #087d79;
         }
         
         .submit-btn {
             width: 100%;
             padding: 15px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             border: none;
             border-radius: 8px;
@@ -127,7 +127,7 @@
         .back-link {
             display: inline-block;
             margin-bottom: 20px;
-            color: #667eea;
+            color: #087d79;
             text-decoration: none;
         }
         
@@ -135,8 +135,10 @@
             text-decoration: underline;
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="rating-container">
         <a href="{% url 'doctor_profile' doctor.email %}" class="back-link">← Back to Profile</a>
         
@@ -185,7 +187,8 @@
                 <textarea name="review" id="review" placeholder="Share your experience with Dr. {{ doctor.name }}...">{% if existing_rating %}{{ existing_rating.review }}{% endif %}</textarea>
             </div>
             
-            <button type="submit" class="submit-btn" id="submitBtn" {% if not existing_rating %}disabled{% endif %}>
+            <label><input type="checkbox" name="publish" value="yes"> Allow anonymized publication after clinic approval.</label>
+              <button type="submit" class="submit-btn" id="submitBtn" {% if not existing_rating %}disabled{% endif %}>
                 {% if existing_rating %}Update Review{% else %}Submit Review{% endif %}
             </button>
         </form>

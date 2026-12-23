@@ -30,6 +30,10 @@ if CELERY_AVAILABLE:
 
     # Celery Beat Schedule for Periodic Tasks
     app.conf.beat_schedule = {
+        'generate-scheduled-reports': {
+            'task': 'home.tasks.generate_scheduled_reports',
+            'schedule': crontab(minute=0),
+        },
         # Send appointment reminders every hour
         'send-appointment-reminders': {
             'task': 'home.tasks.send_appointment_reminders',
@@ -50,7 +54,7 @@ if CELERY_AVAILABLE:
     @app.task(bind=True, ignore_result=True)
     def debug_task(self):
         """Debug task for testing Celery"""
-        print(f'Request: {self.request!r}')
+        return "ok"
 else:
     # Create a dummy app object when celery is not available
     app = None

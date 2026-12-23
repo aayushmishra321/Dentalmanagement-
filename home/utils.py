@@ -197,7 +197,7 @@ def send_invoice_email(payment):
         email = EmailMessage(
             subject=subject,
             body=message,
-            from_email=settings.EMAIL_HOST_USER,
+            from_email=settings.DEFAULT_FROM_EMAIL,
             to=[payment.patient.email],
         )
         
@@ -208,12 +208,10 @@ def send_invoice_email(payment):
             'application/pdf'
         )
         
-        email.send(fail_silently=True)
-        logger.info(f"Invoice sent to {payment.patient.email}")
-        return True
+        return email.send(fail_silently=False) == 1
         
     except Exception as e:
-        logger.error(f"Failed to send invoice: {str(e)}")
+        logger.warning("Invoice delivery failed")
         return False
 
 
@@ -244,10 +242,10 @@ def create_notification(user=None, doctor=None, title="", message="", notificati
             message=message,
             notification_type=notification_type
         )
-        logger.info(f"Notification created: {title}")
+        logger.debug("Notification created")
         return notification
     except Exception as e:
-        logger.error(f"Failed to create notification: {str(e)}")
+        logger.warning("Notification creation failed")
         return None
 
 
@@ -276,5 +274,5 @@ def mark_notification_as_read(notification_id):
         notification.save()
         return True
     except Exception as e:
-        logger.error(f"Failed to mark notification as read: {str(e)}")
+        logger.warning("Notification update failed")
         return False

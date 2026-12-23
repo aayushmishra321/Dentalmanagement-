@@ -1,0 +1,51 @@
+name: Django verification
+on:
+  push:
+  pull_request:
+jobs:
+  django:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: dental
+          POSTGRES_USER: dental
+          POSTGRES_PASSWORD: test-db-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dental -d dental"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DEBUG: "True"
+      SECRET_KEY: ci-only-test-key-for-ephemeral-synthetic-data
+      DATABASE_URL: postgresql://dental:test-db-password@localhost:5432/dental
+      DATABASE_SSL_REQUIRE: "False"
+      EMAIL_BACKEND: django.core.mail.backends.locmem.EmailBackend
+      ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.14"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pip check
+      - run: python manage.py check
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py migrate --noinput
+      - run: python manage.py collectstatic --noinput
+      - run: python manage.py test --noinput
+      - name: Gunicorn smoke test
+        run: |
+          gunicorn dentalmanagement.wsgi:application --bind 127.0.0.1:8000 --workers 1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:8000/health/; then exit 0; fi
+            sleep 1
+          done
+          exit 1

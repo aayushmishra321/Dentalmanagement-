@@ -14,7 +14,7 @@
         }
         
         .page-header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             padding: 40px;
             border-radius: 15px;
@@ -75,7 +75,7 @@
         }
         
         .doctor-badge {
-            background: #667eea;
+            background: #087d79;
             color: white;
             padding: 6px 15px;
             border-radius: 20px;
@@ -92,7 +92,7 @@
         
         .section-title {
             font-weight: 600;
-            color: #667eea;
+            color: #087d79;
             margin-bottom: 10px;
             display: flex;
             align-items: center;
@@ -176,8 +176,10 @@
             }
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="records-container">
         <div class="page-header">
             <h1>📋 Medical Records</h1>
@@ -302,7 +304,7 @@
         {% endif %}
         
         <div style="text-align: center; margin-top: 30px;">
-            <a href="{% url 'userhp' email %}" style="padding: 12px 30px; background: #667eea; color: white; text-decoration: none; border-radius: 8px; display: inline-block;">
+            <a href="{% url 'userhp' email %}" style="padding: 12px 30px; background: #087d79; color: white; text-decoration: none; border-radius: 8px; display: inline-block;">
                 ← Back to Dashboard
             </a>
         </div>

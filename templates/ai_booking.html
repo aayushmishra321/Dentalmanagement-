@@ -1,0 +1,29 @@
+{% extends "ai_base.html" %}
+{% block title %}Appointment assistant{% endblock %}
+{% block content %}
+<header class="ai-heading"><p class="ai-kicker">Scheduling</p><h1>Appointment assistant</h1><p>Find real clinic openings, view your appointments and prepare changes for confirmation.</p></header>
+<section class="ai-card">
+<form method="post" class="ai-form" data-loading>{% csrf_token %}
+<label for="question">How can we help?</label><textarea id="question" name="question" rows="3" maxlength="1200" required placeholder="Find a dentist in Mumbai tomorrow under ₹800"></textarea>
+<label class="ai-consent"><input type="checkbox" name="consent" value="yes" required> I understand the question is processed by an AI provider. I will omit personal medical or contact information.</label>
+<button type="submit">Find appointments</button>
+</form>
+{% if result %}
+<div class="ai-result"><p>{{ result.message }}</p>
+{% if result.proposal %}
+<form method="post" action="{% url 'clinic_ai:confirm' result.proposal %}" class="ai-form" data-loading>{% csrf_token %}
+<label class="ai-consent"><input type="checkbox" name="confirm" value="yes" required> I confirm this appointment action.</label>
+<button type="submit">Confirm action</button><a href="{% url 'clinic_ai:appointments' %}">Discard proposal</a>
+</form>{% endif %}
+{% if result.doctors %}
+<div class="ai-grid">{% for doctor in result.doctors %}<article class="ai-result-card">
+<h3>Dr. {{ doctor.doctor }}</h3><p>{{ doctor.clinic }}, {{ doctor.city }}</p><p><strong>₹{{ doctor.fee }}</strong> · {{ doctor.date }}</p><p>{{ doctor.slots|join:", " }}</p><p>Doctor identifier: {{ doctor.identifier }}</p><a href="{% url 'bookappointment' doctor.identifier %}">Open booking</a>
+</article>{% endfor %}</div>
+{% elif "doctors" in result %}<p>No matching slots. Try another date or budget.</p>{% endif %}
+</div>{% endif %}
+</section>
+<section class="ai-card"><h2>Your upcoming appointments</h2>
+{% for appointment in upcoming %}<div class="ai-list"><strong>{{ appointment.doctorname }}</strong><span>{{ appointment.appdate }} · {{ appointment.apptime }}</span><span>Appointment ID {{ appointment.id }}</span><a href="{% url 'reschedule_appointment' appointment.id %}">Reschedule</a></div>
+{% empty %}<p>No scheduled appointments.</p>{% endfor %}
+</section>
+{% endblock %}

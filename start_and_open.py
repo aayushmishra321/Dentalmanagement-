@@ -1,72 +1,41 @@
-"""
-Script to start Django server and open browser with correct HTTP URL
-"""
-
+"""Run the development server and open the browser after its health check."""
+from pathlib import Path
 import subprocess
-import webbrowser
-import time
 import sys
-import os
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+
+BASE_DIR = Path(__file__).resolve().parent
+URL = "http://127.0.0.1:8080"
+
 
 def start_server():
-    """Start Django development server on port 8080"""
-    print("="*60)
-    print("  Starting Dental Management System")
-    print("="*60)
-    print()
-    print("Server will start on port 8080")
-    print("Opening browser in 3 seconds...")
-    print()
-    
-    # Start Django server in background
+    process = subprocess.Popen(
+        [sys.executable, str(BASE_DIR / "manage.py"), "runserver", "127.0.0.1:8080", "--noreload"],
+        cwd=BASE_DIR,
+    )
     try:
-        # Start server process
-        server_process = subprocess.Popen(
-            [sys.executable, 'manage.py', 'runserver', '8080'],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True
-        )
-        
-        # Wait for server to start
-        time.sleep(3)
-        
-        # Open browser with HTTP URL using localhost (not 127.0.0.1)
-        # This avoids Chrome's HSTS cache for 127.0.0.1
-        url = 'http://localhost:8080'
-        print(f"Opening browser: {url}")
-        print("Note: Using 'localhost' instead of '127.0.0.1' to avoid HTTPS issues")
-        webbrowser.open(url)
-        
-        print()
-        print("="*60)
-        print(f"  Server is running on {url}")
-        print("  Press Ctrl+C to stop the server")
-        print("="*60)
-        print()
-        
-        # Keep script running and show server output
-        try:
-            while True:
-                output = server_process.stdout.readline()
-                if output:
-                    print(output.strip())
-                error = server_process.stderr.readline()
-                if error:
-                    # Filter out HTTPS errors
-                    if 'HTTPS' not in error and 'Bad request' not in error:
-                        print(error.strip())
-        except KeyboardInterrupt:
-            print("\n\nShutting down server...")
-            server_process.terminate()
-            server_process.wait()
-            print("Server stopped.")
-            
-    except Exception as e:
-        print(f"Error starting server: {e}")
-        return False
-    
-    return True
+        for _ in range(30):
+            if process.poll() is not None:
+                return process.returncode
+            try:
+                with urllib.request.urlopen(URL + "/health/", timeout=2) as response:
+                    if response.status == 200:
+                        webbrowser.open(URL)
+                        return process.wait()
+            except (urllib.error.URLError, TimeoutError):
+                time.sleep(1)
+        print("The local application did not become healthy. Check DATABASE_URL and run migrations.")
+        return 1
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait()
+
 
 if __name__ == "__main__":
-    start_server()
+    sys.exit(start_server())

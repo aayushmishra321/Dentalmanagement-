@@ -9,7 +9,7 @@
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             min-height: 100vh;
             padding: 20px;
         }
@@ -74,7 +74,7 @@
         }
 
         .export-btn {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             border: none;
             padding: 12px 30px;
@@ -136,8 +136,10 @@
             }
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="export-container">
         <h1>📥 Export Data</h1>
         <p class="subtitle">Download your data in CSV format</p>

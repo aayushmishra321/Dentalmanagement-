@@ -24,7 +24,7 @@
         }
         
         .payment-header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             padding: 30px;
             text-align: center;
@@ -70,7 +70,7 @@
         .amount-value {
             font-size: 3rem;
             font-weight: bold;
-            color: #667eea;
+            color: #087d79;
         }
         
         .payment-methods {
@@ -105,7 +105,7 @@
         }
         
         .method-option input[type="radio"]:checked + .method-label {
-            border-color: #667eea;
+            border-color: #087d79;
             background: #f0f4ff;
         }
         
@@ -127,7 +127,7 @@
         .submit-btn {
             width: 100%;
             padding: 15px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             border: none;
             border-radius: 10px;
@@ -151,7 +151,7 @@
         .back-link {
             display: inline-block;
             margin-bottom: 20px;
-            color: #667eea;
+            color: #087d79;
             text-decoration: none;
         }
         
@@ -165,8 +165,10 @@
             }
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="payment-container">
         <a href="{% url 'applist' email %}" class="back-link">← Back to Appointments</a>
         
@@ -202,7 +204,7 @@
             
             <div class="amount-section">
                 <div class="amount-label">Total Amount</div>
-                <div class="amount-value">₹{{ appointment.consultationfee }}</div>
+                <div class="amount-value">₹{{ amount }}</div>
             </div>
             
             <form method="POST" id="paymentForm">
@@ -228,7 +230,7 @@
                             </label>
                         </div>
                         
-                        <div class="method-option">
+                        {% if stripe_available %}<div class="method-option">
                             <input type="radio" name="payment_method" value="card" id="card">
                             <label for="card" class="method-label">
                                 <span class="method-icon">💳</span>
@@ -251,12 +253,13 @@
                                 <span class="method-name">Online{% if stripe_available %} (Stripe){% endif %}</span>
                             </label>
                         </div>
+                        {% endif %}
                     </div>
                 </div>
                 
                 <div class="submit-section">
                     <button type="submit" class="submit-btn" id="submitBtn" disabled>
-                        Complete Payment
+                        Continue to Payment
                     </button>
                 </div>
             </form>

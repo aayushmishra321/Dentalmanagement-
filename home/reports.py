@@ -4,6 +4,9 @@ Automated report generation with PDF, CSV, and Excel support
 """
 
 import os
+from uuid import uuid4
+from xml.sax.saxutils import escape
+from django.db.models import QuerySet
 from datetime import datetime, timedelta
 from django.conf import settings
 from django.db.models import Count, Sum, Avg, Q
@@ -38,8 +41,7 @@ def generate_daily_appointments_report(date=None):
         'appointments': list(appointments.values(
             'username', 'doctorname', 'apptime', 'clinicname', 'consultationfee'
         )),
-        'total_revenue': sum([float(a.consultationfee.replace('₹', '').replace('+', '').strip()) 
-                             for a in appointments if a.consultationfee])
+        'total_revenue': Payment.objects.filter(payment_status='completed', verified_at__isnull=False, payment_date__date=date).aggregate(total=Sum('amount'))['total'] or 0
     }
     
     return data
@@ -54,7 +56,7 @@ def generate_monthly_revenue_report(year=None, month=None):
     
     # Get completed payments for the month
     payments = Payment.objects.filter(
-        payment_status='completed',
+        payment_status='completed', verified_at__isnull=False,
         payment_date__year=year,
         payment_date__month=month
     )
@@ -117,7 +119,7 @@ def generate_doctor_performance_report():
         # Get revenue
         total_revenue = Payment.objects.filter(
             doctor=doctor,
-            payment_status='completed'
+            payment_status='completed', verified_at__isnull=False
         ).aggregate(total=Sum('amount'))['total'] or 0
         
         # Get ratings
@@ -145,121 +147,59 @@ def generate_doctor_performance_report():
 # PDF GENERATION
 # ============================================================================
 
+def report_sections(report_data):
+    scalar = [[key.replace("_", " ").title(), str(value)] for key, value in report_data.items()
+              if not isinstance(value, (list, tuple, QuerySet))]
+    if scalar:
+        yield "Summary", [["Metric", "Value"], *scalar]
+    for key, value in report_data.items():
+        if isinstance(value, (list, tuple, QuerySet)):
+            entries = list(value)
+            if not entries:
+                yield key.replace("_", " ").title(), [["No matching records"]]
+            elif isinstance(entries[0], dict):
+                headers = list(entries[0])
+                yield key.replace("_", " ").title(), [[h.replace("_", " ").title() for h in headers],
+                    *[[str(row.get(h, "")) for h in headers] for row in entries]]
+
+
+def report_path(filename):
+    path = os.path.join(settings.MEDIA_ROOT, "reports", filename)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return path
+
+
 def generate_pdf_report(report_data, report_type, filename):
-    """Generate PDF report"""
-    buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=letter)
-    elements = []
     styles = getSampleStyleSheet()
-    
-    # Title
-    title = Paragraph(f"<b>{report_type.replace('_', ' ').title()} Report</b>", styles['Title'])
-    elements.append(title)
-    elements.append(Spacer(1, 0.3*inch))
-    
-    # Date
-    date_text = Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", styles['Normal'])
-    elements.append(date_text)
-    elements.append(Spacer(1, 0.2*inch))
-    
-    # Content based on report type
-    if report_type == 'daily_appointments':
-        # Summary
-        summary = Paragraph(f"<b>Total Appointments:</b> {report_data['total_appointments']}<br/>"
-                          f"<b>Total Revenue:</b> ₹{report_data['total_revenue']:.2f}", styles['Normal'])
-        elements.append(summary)
-        elements.append(Spacer(1, 0.2*inch))
-        
-        # Table
-        if report_data['appointments']:
-            table_data = [['Patient', 'Doctor', 'Time', 'Clinic', 'Fee']]
-            for apt in report_data['appointments']:
-                table_data.append([
-                    apt['username'],
-                    apt['doctorname'],
-                    apt['apptime'],
-                    apt['clinicname'][:20],
-                    apt['consultationfee']
-                ])
-            
-            table = Table(table_data)
-            table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
-                ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
-                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                ('FONTSIZE', (0, 0), (-1, 0), 12),
-                ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
-                ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
-                ('GRID', (0, 0), (-1, -1), 1, colors.black)
-            ]))
-            elements.append(table)
-    
-    elif report_type == 'monthly_revenue':
-        # Summary
-        summary = Paragraph(f"<b>Month:</b> {report_data['month']}/{report_data['year']}<br/>"
-                          f"<b>Total Revenue:</b> ₹{report_data['total_revenue']:.2f}<br/>"
-                          f"<b>Total Transactions:</b> {report_data['total_transactions']}", styles['Normal'])
-        elements.append(summary)
-    
-    # Build PDF
-    doc.build(elements)
-    
-    # Save to file
-    pdf_path = os.path.join(settings.MEDIA_ROOT, 'reports', filename)
-    os.makedirs(os.path.dirname(pdf_path), exist_ok=True)
-    
-    with open(pdf_path, 'wb') as f:
-        f.write(buffer.getvalue())
-    
-    return pdf_path
+    elements = [Paragraph(f"{report_type.replace('_', ' ').title()} Report", styles["Title"])]
+    for title, rows in report_sections(report_data):
+        elements.extend([Spacer(1, 0.15 * inch), Paragraph(escape(title), styles["Heading2"])])
+        table = Table([[Paragraph(escape(str(value)), styles["BodyText"]) for value in row] for row in rows],
+                      colWidths=[7 * inch / len(rows[0])] * len(rows[0]), repeatRows=1)
+        table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e5f5f2")),
+                                   ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                   ("GRID", (0, 0), (-1, -1), 0.3, colors.lightgrey)]))
+        elements.append(table)
+    path = report_path(filename)
+    SimpleDocTemplate(path, pagesize=letter, leftMargin=0.6 * inch, rightMargin=0.6 * inch).build(elements)
+    return path
 
 
-# ============================================================================
-# CSV GENERATION
-# ============================================================================
+def csv_value(value):
+    text = str(value)
+    return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
 
 def generate_csv_report(report_data, report_type, filename):
-    """Generate CSV report"""
-    csv_path = os.path.join(settings.MEDIA_ROOT, 'reports', filename)
-    os.makedirs(os.path.dirname(csv_path), exist_ok=True)
-    
-    with open(csv_path, 'w', newline='', encoding='utf-8') as csvfile:
-        if report_type == 'daily_appointments':
-            fieldnames = ['Patient', 'Doctor', 'Time', 'Clinic', 'Fee']
-            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-            writer.writeheader()
-            
-            for apt in report_data['appointments']:
-                writer.writerow({
-                    'Patient': apt['username'],
-                    'Doctor': apt['doctorname'],
-                    'Time': apt['apptime'],
-                    'Clinic': apt['clinicname'],
-                    'Fee': apt['consultationfee']
-                })
-        
-        elif report_type == 'doctor_performance':
-            fieldnames = ['Doctor', 'Appointments', 'Revenue', 'Rating', 'Clinic', 'City']
-            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-            writer.writeheader()
-            
-            for doc in report_data['doctors']:
-                writer.writerow({
-                    'Doctor': doc['doctor_name'],
-                    'Appointments': doc['total_appointments'],
-                    'Revenue': doc['total_revenue'],
-                    'Rating': doc['average_rating'],
-                    'Clinic': doc['clinic'],
-                    'City': doc['city']
-                })
-    
-    return csv_path
+    path = report_path(filename)
+    with open(path, "w", newline="", encoding="utf-8") as output:
+        writer = csv.writer(output)
+        for title, rows in report_sections(report_data):
+            writer.writerow([title])
+            writer.writerows([[csv_value(value) for value in row] for row in rows])
+            writer.writerow([])
+    return path
 
-
-# ============================================================================
-# MAIN REPORT GENERATION
-# ============================================================================
 
 def generate_report(report_type, file_format='pdf', start_date=None, end_date=None):
     """Main report generation function"""
@@ -275,12 +215,28 @@ def generate_report(report_type, file_format='pdf', start_date=None, end_date=No
             report_data = generate_patient_statistics_report()
         elif report_type == 'doctor_performance':
             report_data = generate_doctor_performance_report()
+        elif report_type == "appointment_trends":
+            query = appointmenthistory.objects.all()
+            if start_date:
+                query = query.filter(appdate__gte=str(start_date))
+            if end_date:
+                query = query.filter(appdate__lte=str(end_date))
+            report_data = {"completed_appointments": list(query.values("appdate").annotate(count=Count("id")).order_by("appdate"))}
+        elif report_type == "payment_summary":
+            query = Payment.objects.all()
+            if start_date:
+                query = query.filter(payment_date__date__gte=start_date)
+            if end_date:
+                query = query.filter(payment_date__date__lte=end_date)
+            verified = query.filter(payment_status="completed", verified_at__isnull=False)
+            report_data = {"verified_revenue": verified.aggregate(total=Sum("amount"))["total"] or 0,
+                           "payment_statuses": list(query.values("payment_status").annotate(count=Count("id")))}
         else:
             raise ValueError(f"Unknown report type: {report_type}")
         
         # Generate filename
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        filename = f"{report_type}_{timestamp}.{file_format}"
+        filename = f"{report_type}_{timestamp}_{uuid4().hex[:12]}.{file_format}"
         
         # Generate file
         if file_format == 'pdf':

@@ -6,9 +6,11 @@
         <title>Appointment History - DENTIST</title>
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
         <link rel="stylesheet" href="/static/cssfiles/userhistorystyle.css">
-    </head>
+    {% include "clinic_head.html" %}
+</head>
     
     <body>
+    {% include "clinic_navigation.html" %}
         <!-- Navigation -->
         <nav class="navbar">
             <div class="container">
@@ -108,7 +110,7 @@
                                                 </div>
                                                 <div>
                                                     <span class="doctor-name">Dr. {{ appointment.doctorname }}</span>
-                                                    <a href="{% url 'doctor_profile' appointment.doctoremail %}" style="display: block; font-size: 0.85rem; color: #667eea; text-decoration: none;">View Profile</a>
+                                                    <a href="{% url 'doctor_profile' appointment.doctoremail %}" style="display: block; font-size: 0.85rem; color: #087d79; text-decoration: none;">View Profile</a>
                                                 </div>
                                             </div>
                                         </td>

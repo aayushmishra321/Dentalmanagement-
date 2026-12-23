@@ -22,7 +22,7 @@
         }
 
         .dashboard-header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             padding: 30px;
             border-radius: 15px;
@@ -104,7 +104,7 @@
         }
 
         .action-btn {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             border: none;
             padding: 12px 25px;
@@ -161,8 +161,10 @@
             }
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="dashboard-container">
         <div class="dashboard-header">
             <h1>📊 Analytics Dashboard</h1>
@@ -235,9 +237,11 @@
         </div>
     </div>
 
-    <script>
+    {{ monthly_revenue|json_script:"revenue-data" }}
+{{ gender_distribution|json_script:"gender-data" }}
+<script>
         // Revenue Chart
-        const revenueData = {{ monthly_revenue|safe }};
+        const revenueData = JSON.parse(document.getElementById("revenue-data").textContent);
         const revenueCtx = document.getElementById('revenueChart').getContext('2d');
         new Chart(revenueCtx, {
             type: 'line',
@@ -246,7 +250,7 @@
                 datasets: [{
                     label: 'Revenue (₹)',
                     data: revenueData.map(d => d.revenue),
-                    borderColor: '#667eea',
+                    borderColor: '#087d79',
                     backgroundColor: 'rgba(102, 126, 234, 0.1)',
                     tension: 0.4,
                     fill: true
@@ -268,7 +272,7 @@
         });
 
         // Gender Chart
-        const genderData = {{ gender_distribution|safe }};
+        const genderData = JSON.parse(document.getElementById("gender-data").textContent);
         const genderCtx = document.getElementById('genderChart').getContext('2d');
         new Chart(genderCtx, {
             type: 'doughnut',
@@ -277,8 +281,8 @@
                 datasets: [{
                     data: genderData.map(d => d.count),
                     backgroundColor: [
-                        '#667eea',
-                        '#764ba2',
+                        '#087d79',
+                        '#096561',
                         '#f093fb',
                         '#4facfe'
                     ]

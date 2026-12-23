@@ -9,7 +9,7 @@
     <style>
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             min-height: 100vh;
             padding: 20px;
             display: flex;
@@ -62,7 +62,7 @@
 
         select:focus, input[type="date"]:focus {
             outline: none;
-            border-color: #667eea;
+            border-color: #087d79;
         }
 
         .btn-group {
@@ -73,7 +73,7 @@
 
         .submit-btn {
             flex: 1;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             border: none;
             padding: 15px;
@@ -135,8 +135,10 @@
             }
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="report-container">
         <h1>📄 Generate Report</h1>
         <p class="subtitle">Create custom reports for your dental practice</p>

@@ -10,7 +10,7 @@ from import_export.admin import ImportExportModelAdmin
 
 # User detail with import/export
 @admin.register(UserDetail)
-class UserDetailAdmin(ImportExportModelAdmin):
+class UserDetailAdmin(admin.ModelAdmin):
     list_display = ('name', 'email', 'contact', 'gender', 'dateofbirth')
     search_fields = ('name', 'email', 'contact')
     list_filter = ('gender',)
@@ -34,7 +34,7 @@ class DoctorsContactAdmin(admin.ModelAdmin):
 
 # Doctor detail with import/export
 @admin.register(DoctorDetail)
-class DoctorDetailAdmin(ImportExportModelAdmin):
+class DoctorDetailAdmin(admin.ModelAdmin):
     list_display = ('name', 'email', 'contact', 'experience', 'clinicname', 'city', 'consultationfee')
     search_fields = ('name', 'email', 'city', 'clinicname')
     list_filter = ('city', 'experience')
@@ -63,10 +63,10 @@ class AppointmentHistoryAdmin(ImportExportModelAdmin):
 # Doctor Rating
 @admin.register(DoctorRating)
 class DoctorRatingAdmin(admin.ModelAdmin):
-    list_display = ('doctor', 'patient', 'rating', 'is_verified', 'created_at')
+    list_display = ('doctor', 'patient', 'rating', 'is_verified', 'publication_requested', 'public_approved', 'created_at')
     search_fields = ('doctor__name', 'patient__name')
-    list_filter = ('rating', 'is_verified', 'created_at')
-    readonly_fields = ('created_at', 'updated_at')
+    list_filter = ('rating', 'is_verified', 'publication_requested', 'public_approved', 'created_at')
+    readonly_fields = ('created_at', 'updated_at', 'publication_requested')
 
 
 # Medical Record
@@ -99,11 +99,29 @@ class PatientAllergyAdmin(admin.ModelAdmin):
 
 # Payment
 @admin.register(Payment)
-class PaymentAdmin(ImportExportModelAdmin):
+class PaymentAdmin(admin.ModelAdmin):
+    actions = ['confirm_cash_payments']
     list_display = ('patient', 'doctor', 'amount', 'payment_method', 'payment_status', 'invoice_number', 'payment_date')
     search_fields = ('patient__name', 'doctor__name', 'invoice_number', 'transaction_id')
     list_filter = ('payment_status', 'payment_method', 'payment_date')
-    readonly_fields = ('payment_date', 'invoice_number')
+    readonly_fields = ('payment_date', 'invoice_number', 'payment_status', 'verified_at',
+                       'stripe_checkout_session_id', 'stripe_payment_intent_id', 'stripe_charge_id',
+                       'stripe_customer_id', 'transaction_id', 'appointment', 'patient', 'doctor', 'amount', 'payment_method', 'invoice_generated')
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.action(description="Confirm cash payments received by the clinic")
+    def confirm_cash_payments(self, request, queryset):
+        from django.db import transaction
+        from django.utils import timezone
+        if not request.user.is_superuser:
+            return
+        with transaction.atomic():
+            for payment in queryset.select_for_update().filter(payment_method="cash", payment_status="pending"):
+                payment.payment_status = "completed"
+                payment.verified_at = timezone.now()
+                payment.save()
     date_hierarchy = 'payment_date'
 
 
@@ -218,8 +236,8 @@ from home.models import (
 # Two-Factor Authentication
 @admin.register(TwoFactorAuth)
 class TwoFactorAuthAdmin(admin.ModelAdmin):
-    list_display = ('get_recipient', 'otp_code', 'is_enabled', 'is_used', 'created_at', 'expires_at')
-    search_fields = ('user__email', 'doctor__email', 'otp_code')
+    list_display = ('get_recipient', 'is_enabled', 'is_used', 'created_at', 'expires_at')
+    search_fields = ('user__email', 'doctor__email')
     list_filter = ('is_enabled', 'is_used', 'created_at')
     readonly_fields = ('created_at', 'expires_at')
     

@@ -1,0 +1,17 @@
+{% extends "ai_base.html" %}
+{% block title %}Clinic insights{% endblock %}
+{% block content %}
+<header class="ai-heading"><p class="ai-kicker">Administration</p><h1>Clinic insights</h1><p>Explore real clinic records with approved analytics operations.</p></header>
+<section class="ai-card"><form method="post" class="ai-form" data-loading>{% csrf_token %}
+<label for="operation">Analytics operation</label><select name="operation" id="operation">{% for id,name in operations.items %}<option value="{{ id }}">{{ name }}</option>{% endfor %}<option value="predict">No-show risk evaluation</option></select><button type="submit">Run report</button></form><hr>
+<form method="post" class="ai-form" data-loading>{% csrf_token %}<input type="hidden" name="operation" value="ask">
+<label for="question">Ask a business question</label><input id="question" name="question" maxlength="1200" placeholder="Which doctor has the most appointments?" required><label class="ai-consent"><input type="checkbox" name="consent" value="yes" required> This question contains no identifying or clinical information.</label><button type="submit">Ask assistant</button></form></section>
+<section class="ai-card"><h2>{{ result.title }}</h2><p>{{ result.note }}</p>
+<table><thead><tr><th scope="col">Category</th><th scope="col">Recorded value</th></tr></thead><tbody>{% for row in result.rows %}<tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>{% empty %}<tr><td colspan="2">No recorded data.</td></tr>{% endfor %}</tbody></table>
+{% if result.rows %}<div class="ai-chart" aria-label="Visualization"></div>{{ result.rows|json_script:"chart-data" }}{% endif %}</section>
+{% if risk %}<section class="ai-card"><h2>No-show prediction</h2><p>{{ risk.note }}</p>{% for name, metrics in risk.metrics.items %}<p>{{ name }} · Balanced accuracy {{ metrics.balanced_accuracy }} · ROC AUC {{ metrics.roc_auc }}</p>{% endfor %}{% for row in risk.rows %}<p>{{ row.label }} · {{ row.value }}%</p>{% endfor %}</section>{% endif %}
+<script>
+const data = document.getElementById("chart-data");
+if(data){const rows=JSON.parse(data.textContent); const max=Math.max(1,...rows.map(row=>Number(row.value)));const chart=document.querySelector(".ai-chart"); for(const row of rows){const label=document.createElement("p");label.textContent=row.label;const bar=document.createElement("progress");bar.max=max;bar.value=Number(row.value);bar.setAttribute("aria-label",row.label);chart.append(label,bar);}}
+</script>
+{% endblock %}

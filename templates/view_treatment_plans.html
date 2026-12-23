@@ -10,7 +10,7 @@
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             min-height: 100vh;
             padding: 20px;
         }
@@ -23,7 +23,7 @@
             overflow: hidden;
         }
         .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             padding: 30px;
             text-align: center;
@@ -39,7 +39,7 @@
             transition: all 0.3s;
         }
         .plan-card:hover {
-            border-color: #667eea;
+            border-color: #087d79;
             box-shadow: 0 5px 20px rgba(102, 126, 234, 0.2);
         }
         .plan-header {
@@ -73,13 +73,13 @@
         }
         .progress-fill {
             height: 100%;
-            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(90deg, #087d79 0%, #096561 100%);
             transition: width 0.3s;
         }
         .btn-view {
             display: inline-block;
             padding: 10px 20px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #087d79 0%, #096561 100%);
             color: white;
             text-decoration: none;
             border-radius: 8px;
@@ -105,8 +105,10 @@
         }
         .empty-state h3 { font-size: 24px; margin-bottom: 10px; }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="container">
         <div class="header">
             <h1>My Treatment Plans</h1>

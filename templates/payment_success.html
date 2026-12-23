@@ -113,7 +113,7 @@
         }
         
         .btn-primary {
-            background: #667eea;
+            background: #087d79;
             color: white;
         }
         
@@ -145,15 +145,17 @@
             }
         }
     </style>
+{% include "clinic_head.html" %}
 </head>
 <body>
+    {% include "clinic_navigation.html" %}
     <div class="success-container">
         <div class="success-card">
             <div class="success-icon"></div>
             
-            <h1>Payment Successful!</h1>
+            <h1>Payment {% if payment.payment_status == "completed" and not payment.verified_at %}requires verification{% else %}{{ payment.get_payment_status_display }}{% endif %}</h1>
             <p class="success-message">
-                Your payment has been processed successfully. Thank you for your payment.
+                {% if payment.payment_status == "completed" and payment.verified_at %}Payment has been verified.{% else %}Check this page again for the current payment status.{% endif %}
             </p>
             
             <div class="payment-details">
@@ -174,19 +176,19 @@
                     <span class="detail-value">Dr. {{ payment.doctor.name }}</span>
                 </div>
                 <div class="detail-row">
-                    <span class="detail-label">Amount Paid:</span>
+                    <span class="detail-label">Amount:</span>
                     <span class="detail-value amount-highlight">₹{{ payment.amount }}</span>
                 </div>
             </div>
             
             <div class="invoice-note">
-                📧 Invoice has been sent to your email: {{ payment.patient.email }}
+                {% if payment.payment_status == "completed" and payment.verified_at %}Your invoice is available for download.{% else %}An invoice will be available after payment confirmation.{% endif %}
             </div>
             
             <div class="action-buttons">
-                <a href="{% url 'download_invoice' payment.id %}" class="btn btn-primary">
+                {% if payment.payment_status == "completed" and payment.verified_at %}<a href="{% url 'download_invoice' payment.id %}" class="btn btn-primary">
                     📄 Download Invoice
-                </a>
+                </a>{% elif payment.appointment_id and payment.payment_status != "refunded" %}<a href="{% url 'process_payment' payment.appointment_id %}" class="btn btn-primary">Return to payment</a>{% endif %}
                 <a href="{% url 'userhp' email %}" class="btn btn-secondary">
                     🏠 Go to Dashboard
                 </a>
