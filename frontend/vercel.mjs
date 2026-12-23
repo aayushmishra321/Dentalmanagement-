@@ -9,18 +9,21 @@ if (origin.protocol !== "https:" || origin.pathname !== "/" || origin.username |
   throw new Error("RENDER_BACKEND_URL must be an HTTPS origin without a path or credentials.");
 }
 
+const proxiedPrefixes = ["api", "admin", "static", "private-media", "private-report", "download-invoice"];
 const proxiedPaths = [
-  "/api/:path*",
-  "/admin/:path*",
-  "/static/:path*",
-  "/private-media/:path*",
-  "/private-report/:path*",
-  "/download-invoice/:path*",
   "/export-appointments-csv/",
   "/export-payments-csv/",
   "/export-medical-records-csv/",
   "/health/",
 ];
+
+// Vercel matches wildcard sources without a trailing slash exactly. Django
+// REST resources require their trailing slash, including for POST requests.
+const prefixRewrites = proxiedPrefixes.flatMap((prefix) => [
+  `/${prefix}/`,
+  `/${prefix}/:path*/`,
+  `/${prefix}/:path*`,
+]);
 
 export const config = {
   framework: "vite",
@@ -28,7 +31,8 @@ export const config = {
   buildCommand: "npm run build",
   outputDirectory: "dist",
   rewrites: [
-    ...proxiedPaths.map((source) => ({ source, destination: origin.origin + source })),
+    ...[...prefixRewrites, ...proxiedPaths].map((source) => ({ source, destination: origin.origin + source })),
+    { source: "/:path*/", destination: "/index.html" },
     { source: "/:path*", destination: "/index.html" },
   ],
 };
