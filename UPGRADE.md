@@ -244,7 +244,7 @@ The following paths were changed or newly created. Original migrations 0001–00
 - `static/cssfiles/doctorpagestyle.css`
 - `static/cssfiles/doctorschedulestyle.css`
 - `static/cssfiles/emergencyappointmentstyle.css`
-- `static/cssfiles/indexstyle.css`
+- Superseded homepage stylesheet `static/cssfiles/indexstyle.css` removed after confirming the legacy homepage uses `clinic-home.css`.
 - `static/cssfiles/loginstyle.css`
 - `static/cssfiles/otpstyle.css`
 - `static/cssfiles/prescriptionstyle.css`
